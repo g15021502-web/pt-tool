@@ -1,0 +1,252 @@
+/* 슬라이드 자료 형식(2판): 슬라이드마다 자유 배치 요소(글상자, 도형, 그림)를 담는다.
+   - 좌표는 1920×1080 슬라이드 기준 px. 글자 크기는 px로 저장하고 화면에는 pt(=px/2)로 보여 준다.
+   - 색은 "theme:primary" 같은 테마 색 또는 "#rrggbb", 채우기·선은 "none"도 된다.
+   - 글은 정해진 태그·스타일만 남기고 나머지는 지운다(다른 기기·파일에서 온 글도 안전하게). */
+var Model = (function () {
+  'use strict';
+
+  var W = 1920, H = 1080;
+  var THEME_KEYS = ['ink', 'muted', 'primary', 'accent', 'bg', 'soft', 'line'];
+  var THEME_NAMES = { ink: '글자', muted: '보조 글자', primary: '주색', accent: '강조', bg: '바탕', soft: '옅은 면', line: '선' };
+  var FONTS = { sans: '고딕', serif: '명조', mono: '고정폭' };
+  var SHAPES = [
+    { id: 'rect', name: '사각형' }, { id: 'round', name: '둥근 사각형' }, { id: 'ellipse', name: '원' },
+    { id: 'triangle', name: '삼각형' }, { id: 'rtriangle', name: '직각삼각형' }, { id: 'diamond', name: '마름모' },
+    { id: 'hexagon', name: '육각형' }, { id: 'arrowR', name: '오른쪽 화살표' }, { id: 'arrowL', name: '왼쪽 화살표' },
+    { id: 'chevron', name: '갈매기형' }, { id: 'star', name: '별' }, { id: 'callout', name: '말풍선' },
+    { id: 'line', name: '선' }, { id: 'arrowLine', name: '화살표 선' }
+  ];
+
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function num(v, d, a, b) { v = +v; if (!isFinite(v)) v = d; return Math.max(a, Math.min(b, v)); }
+
+  /* ---------- 색 ---------- */
+  function okColor(c, allowNone) {
+    if (typeof c !== 'string') return false;
+    if (allowNone && c === 'none') return true;
+    if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c)) return true;
+    return /^theme:([a-z]+)$/.test(c) && THEME_KEYS.indexOf(c.slice(6)) > -1;
+  }
+  function css(c) {
+    if (!c || c === 'none') return 'none';
+    return c.indexOf('theme:') === 0 ? 'var(--' + c.slice(6) + ')' : c;
+  }
+
+  /* ---------- 글 정리(허용 목록) ---------- */
+  var TAGS = { DIV: 'div', P: 'div', BR: 'br', SPAN: 'span', B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's',
+    UL: 'ul', OL: 'ol', LI: 'li', SUB: 'sub', SUP: 'sup', FONT: 'span' };
+  var PROPS = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'text-align', 'line-height', 'margin-left', 'padding-left'];
+  var badVal = /url\s*\(|expression|javascript:|[<>]|@import|\\/i;
+  function cleanStyle(el, drop) {
+    var out = [];
+    PROPS.forEach(function (p) {
+      if (drop && drop.indexOf(p) > -1) return;
+      var v = el.style.getPropertyValue(p);
+      if (!v || badVal.test(v) || v.length > 80) return;
+      if (p === 'font-size' && !/^\d+(\.\d+)?px$/.test(v)) return;
+      out.push(p + ':' + v);
+    });
+    return out.join(';');
+  }
+  var FONT_SIZE = { 1: 20, 2: 26, 3: 32, 4: 36, 5: 48, 6: 64, 7: 96 };
+  function sanitize(html, drop) {
+    if (!html) return '';
+    var doc = new DOMParser().parseFromString('<body>' + String(html) + '</body>', 'text/html');
+    function walk(node, out) {
+      Array.prototype.forEach.call(node.childNodes, function (n) {
+        if (n.nodeType === 3) { out.appendChild(document.createTextNode(n.nodeValue)); return; }
+        if (n.nodeType !== 1) return;
+        var tag = TAGS[n.tagName];
+        if (!tag) {
+          if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|TEMPLATE|SVG|MATH|IMG|VIDEO|AUDIO|LINK|META|INPUT|TEXTAREA|SELECT|BUTTON)$/.test(n.tagName)) return;
+          walk(n, out); return;   // 모르는 태그는 벗기고 안의 글만 남긴다
+        }
+        if (drop && drop.indexOf('font-weight') > -1 && tag === 'b') { walk(n, out); return; }
+        if (drop && drop.indexOf('font-style') > -1 && tag === 'i') { walk(n, out); return; }
+        var e = document.createElement(tag);
+        if (tag !== 'br') {
+          var st = cleanStyle(n, drop);
+          if (n.tagName === 'FONT') {
+            var col = n.getAttribute('color'), sz = n.getAttribute('size');
+            if (col && /^#[0-9a-f]{3,6}$/i.test(col) && !(drop && drop.indexOf('color') > -1)) st += (st ? ';' : '') + 'color:' + col;
+            if (sz && FONT_SIZE[sz] && !(drop && drop.indexOf('font-size') > -1)) st += (st ? ';' : '') + 'font-size:' + FONT_SIZE[sz] + 'px';
+          }
+          if (st) e.setAttribute('style', st);
+          walk(n, e);
+          if (tag === 'span' && !st) { while (e.firstChild) out.appendChild(e.firstChild); return; }
+        }
+        out.appendChild(e);
+      });
+    }
+    var box = document.createElement('div');
+    walk(doc.body, box);
+    return box.innerHTML;
+  }
+  function plain(html) {
+    if (!html) return '';
+    var d = new DOMParser().parseFromString('<body>' + html.replace(/<(br|\/div|\/li)>/gi, '$& ') + '</body>', 'text/html');
+    return (d.body.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+  function escText(s) { return String(s || '').replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function linesToHTML(text) {
+    return String(text || '').split('\n').map(function (l) { return '<div>' + (escText(l) || '<br>') + '</div>'; }).join('');
+  }
+  // 옛 본문(한 줄에 한 항목, "- "로 시작하면 아래 단계)을 목록으로
+  function listToHTML(text) {
+    var lines = String(text || '').split('\n').filter(function (l) { return l.trim(); });
+    if (!lines.length) return '';
+    var out = '<ul>', open = false;
+    lines.forEach(function (l) {
+      var sub = /^\s*-\s+/.test(l), t = escText(l.replace(/^\s*-\s+/, ''));
+      if (sub) { out += (open ? '' : '<ul>') + '<li>' + t + '</li>'; open = true; }
+      else { if (open) { out += '</ul>'; open = false; } out += '<li>' + t + '</li>'; }
+    });
+    if (open) out += '</ul>';
+    return out + '</ul>';
+  }
+
+  /* ---------- 요소 만들기 ---------- */
+  function textEl(x, y, w, h, o) {
+    o = o || {};
+    return { id: uid(), type: 'text', x: x, y: y, w: w, h: h, rot: 0, html: o.html || '', ph: o.ph || '', auto: !!o.auto,
+      s: { fs: o.fs || 44, fw: o.fw || 400, color: o.color || 'theme:ink', align: o.align || 'left', valign: o.valign || 'top', lh: o.lh || 1.3, ff: 'sans', ls: o.ls || 0, pad: o.pad == null ? 8 : o.pad, fi: false, td: '' } };
+  }
+  function shapeEl(kind, x, y, w, h, o) {
+    o = o || {};
+    var line = kind === 'line' || kind === 'arrowLine';
+    return { id: uid(), type: 'shape', kind: kind, x: x, y: y, w: w, h: h, rot: 0, html: '',
+      fill: o.fill || (line ? 'none' : 'theme:primary'), stroke: o.stroke || (line ? 'theme:ink' : 'none'), sw: o.sw == null ? (line ? 6 : 0) : o.sw,
+      dash: false, r: o.r == null ? 24 : o.r, arrowS: false, arrowE: kind === 'arrowLine', op: 1, shadow: false,
+      s: { fs: 40, fw: 700, color: o.textColor || '#ffffff', align: 'center', valign: 'middle', lh: 1.25, ff: 'sans', ls: 0, pad: 16, fi: false, td: '' } };
+  }
+  function imageEl(src, x, y, w, h, o) {
+    o = o || {};
+    return { id: uid(), type: 'image', src: src || '', x: x, y: y, w: w, h: h, rot: 0, fit: o.fit || 'cover', r: 0, op: 1, shadow: false, alt: o.alt || '' };
+  }
+  function newSlide(els) { return { id: uid(), bg: '', bgImage: '', notes: '', els: els || [] }; }
+
+  /* ---------- 레이아웃(새 슬라이드 서식) ---------- */
+  var LAYOUTS = [
+    { id: 'title', name: '제목 슬라이드' }, { id: 'content', name: '제목 및 내용' }, { id: 'section', name: '구역 머리글' },
+    { id: 'number', name: '큰 숫자' }, { id: 'image', name: '그림과 글' }, { id: 'full', name: '그림 전체' },
+    { id: 'compare', name: '둘 비교' }, { id: 'titleOnly', name: '제목만' }, { id: 'blank', name: '빈 화면' }
+  ];
+  // c: 옛 슬라이드 내용(변환할 때) 또는 빈 객체
+  function layout(id, c) {
+    c = c || {};
+    var T = function (x, y, w, h, o) { return textEl(x, y, w, h, o); };
+    var m = { fs: 28, color: 'theme:muted' };
+    switch (id) {
+      case 'title': return [
+        shapeEl('rect', 140, 128, 128, 12, { fill: 'theme:accent' }),
+        T(140, 470, 1640, 300, { html: linesToHTML(c.title), ph: '발표 제목', fs: 88, fw: 700, valign: 'bottom', lh: 1.18 }),
+        T(140, 790, 1500, 80, { html: linesToHTML(c.body), ph: '부제목', fs: 44, color: 'theme:muted' }),
+        T(140, 900, 1500, 60, extend(m, { html: linesToHTML(c.caption), ph: '발표자, 날짜' }))];
+      case 'section': return [
+        shapeEl('rect', 0, 0, 48, 1080, { fill: 'theme:primary' }),
+        T(200, 300, 1480, 300, { html: linesToHTML(c.title), ph: '구역 제목', fs: 72, fw: 700, valign: 'bottom', lh: 1.2 }),
+        T(200, 628, 1480, 120, extend(m, { html: linesToHTML(c.caption), ph: '짧은 설명', fs: 32 }))];
+      case 'number': return [
+        T(140, 150, 1640, 320, { html: linesToHTML(c.number), ph: '0', fs: 280, fw: 800, color: 'theme:accent', valign: 'bottom', lh: 1, ls: -0.03 }),
+        T(140, 500, 1400, 200, { html: linesToHTML(c.title), ph: '이 숫자가 말하는 것', fs: 64, fw: 700, lh: 1.25 }),
+        T(140, 730, 1400, 60, extend(m, { html: linesToHTML(c.caption), ph: '출처와 기준일' }))];
+      case 'image': return [
+        imageEl(c.image, 0, 0, 960, 1080, { fit: c.fit, alt: c.alt }),
+        T(1072, 112, 736, 180, { html: linesToHTML(c.title), ph: '제목', fs: 60, fw: 700, lh: 1.25 }),
+        T(1072, 320, 736, 560, { html: listToHTML(c.body), ph: '내용', fs: 40 }),
+        T(1072, 940, 736, 60, extend(m, { html: linesToHTML(c.caption), ph: '그림 출처' }))];
+      case 'full': return [
+        imageEl(c.image, 0, 0, 1920, 1080, { fit: c.fit, alt: c.alt }),
+        shapeEl('rect', 0, 880, 1920, 200, { fill: 'theme:bg' }),
+        T(140, 904, 1640, 90, { html: linesToHTML(c.title), ph: '그림 설명', fs: 56, fw: 700 }),
+        T(140, 1000, 1640, 56, extend(m, { html: linesToHTML(c.caption), ph: '출처' }))];
+      case 'compare': return [
+        T(140, 100, 1640, 120, { html: linesToHTML(c.title), ph: '무엇과 무엇을 비교하나요', fs: 64, fw: 700, lh: 1.25 }),
+        shapeEl('rect', 140, 260, 792, 8, { fill: 'theme:ink' }),
+        T(140, 292, 792, 70, { html: linesToHTML(c.label), ph: '왼쪽 이름', fs: 40, fw: 700 }),
+        T(140, 384, 792, 560, { html: listToHTML(c.body), ph: '내용', fs: 40 }),
+        shapeEl('rect', 988, 260, 792, 8, { fill: 'theme:primary' }),
+        T(988, 292, 792, 70, { html: linesToHTML(c.label2), ph: '오른쪽 이름', fs: 40, fw: 700 }),
+        T(988, 384, 792, 560, { html: listToHTML(c.body2), ph: '내용', fs: 40 })];
+      case 'titleOnly': return [
+        T(140, 100, 1640, 120, { html: linesToHTML(c.title), ph: '제목', fs: 64, fw: 700, lh: 1.25 })];
+      case 'blank': return [];
+      default: return [ // content
+        T(140, 100, 1640, 130, { html: linesToHTML(c.title), ph: '이 장의 주장을 한 문장으로', fs: 64, fw: 700, lh: 1.25 }),
+        T(140, 268, 1640, 640, { html: listToHTML(c.body), ph: '내용을 입력하세요', fs: 44 }),
+        T(140, 950, 1640, 60, extend(m, { html: linesToHTML(c.caption), ph: '출처' }))];
+    }
+  }
+  function extend(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; }
+  var OLD = { cover: 'title', section: 'section', text: 'content', number: 'number', image: 'image', full: 'full', compare: 'compare' };
+
+  /* ---------- 읽어 온 발표 정리(1판 변환 포함) ---------- */
+  function cleanEl(e) {
+    if (!e || typeof e !== 'object') return null;
+    var base = { id: typeof e.id === 'string' && /^[a-z0-9]{4,40}$/.test(e.id) ? e.id : uid(),
+      x: num(e.x, 0, -4000, 6000), y: num(e.y, 0, -4000, 6000), w: num(e.w, 100, 1, 8000), h: num(e.h, 100, 1, 8000), rot: num(e.rot, 0, -360, 360) };
+    var s = e.s || {};
+    var st = { fs: num(s.fs, 44, 4, 1000), fw: [300, 400, 500, 600, 700, 800].indexOf(+s.fw) > -1 ? +s.fw : 400,
+      color: okColor(s.color) ? s.color : 'theme:ink', align: ['left', 'center', 'right', 'justify'].indexOf(s.align) > -1 ? s.align : 'left',
+      valign: ['top', 'middle', 'bottom'].indexOf(s.valign) > -1 ? s.valign : 'top', lh: num(s.lh, 1.3, 0.8, 3), ff: FONTS[s.ff] ? s.ff : 'sans',
+      ls: num(s.ls, 0, -0.2, 0.5), pad: num(s.pad, 8, 0, 200), fi: !!s.fi, td: ['', 'underline', 'line-through'].indexOf(s.td) > -1 ? s.td : '' };
+    var out;
+    if (e.type === 'text') {
+      out = extend(base, { type: 'text', html: sanitize(e.html), ph: String(e.ph || '').slice(0, 80), auto: !!e.auto, s: st });
+    } else if (e.type === 'shape') {
+      out = extend(base, { type: 'shape', kind: SHAPES.some(function (k) { return k.id === e.kind; }) ? e.kind : 'rect', html: sanitize(e.html),
+        fill: okColor(e.fill, true) ? e.fill : 'theme:primary', stroke: okColor(e.stroke, true) ? e.stroke : 'none', sw: num(e.sw, 0, 0, 80),
+        dash: !!e.dash, r: num(e.r, 24, 0, 2000), arrowS: !!e.arrowS, arrowE: !!e.arrowE, s: st });
+    } else if (e.type === 'image') {
+      out = extend(base, { type: 'image', src: typeof e.src === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(e.src) ? e.src : '',
+        fit: ['cover', 'contain', 'fill'].indexOf(e.fit) > -1 ? e.fit : 'cover', r: num(e.r, 0, 0, 2000), alt: String(e.alt || '').slice(0, 200) });
+    } else return null;
+    out.op = num(e.op, 1, 0, 1);
+    out.shadow = !!e.shadow;
+    return out;
+  }
+  function cleanSlide(s) {
+    if (!s || typeof s !== 'object') return newSlide();
+    if (!Array.isArray(s.els)) {
+      // 1판 슬라이드 → 레이아웃으로 바꿔 요소를 만든다
+      var ns = newSlide(layout(OLD[s.layout] || 'content', {
+        title: str(s.title), body: str(s.body), caption: str(s.caption), number: str(s.number), label: str(s.label), label2: str(s.label2), body2: str(s.body2),
+        image: typeof s.image === 'string' && /^data:image\//.test(s.image) ? s.image : '', fit: s.fit === 'contain' ? 'contain' : 'cover', alt: str(s.alt)
+      }));
+      if (typeof s.id === 'string') ns.id = s.id;
+      ns.notes = str(s.notes);
+      return cleanSlide(ns);
+    }
+    return { id: typeof s.id === 'string' && /^[a-z0-9]{4,40}$/.test(s.id) ? s.id : uid(),
+      bg: okColor(s.bg) ? s.bg : '', bgImage: typeof s.bgImage === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(s.bgImage) ? s.bgImage : '',
+      notes: str(s.notes).slice(0, 20000), els: s.els.map(cleanEl).filter(Boolean) };
+  }
+  function str(v) { return typeof v === 'string' ? v : ''; }
+  // 저장된 발표가 1판이면 2판으로 바꾼다(바뀌었으면 true)
+  function upgrade(deck) {
+    if (deck.version === 2) return false;
+    deck.slides = (deck.slides || []).map(cleanSlide);
+    if (!deck.slides.length) deck.slides.push(newSlide(layout('title')));
+    deck.version = 2;
+    return true;
+  }
+  function slideTitle(s) {
+    for (var i = 0; i < (s.els || []).length; i++) {
+      var e = s.els[i];
+      if ((e.type === 'text' || e.type === 'shape') && e.html) { var t = plain(e.html); if (t) return t.slice(0, 80); }
+    }
+    return '';
+  }
+
+  // 문자열은 그대로 두고 객체·배열만 새로 만드는 복사(실행 취소용, 큰 그림 글자를 복사하지 않음)
+  function copy(o) {
+    if (Array.isArray(o)) return o.map(copy);
+    if (o && typeof o === 'object') { var r = {}; for (var k in o) r[k] = copy(o[k]); return r; }
+    return o;
+  }
+
+  return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS,
+    uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
+    textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, newSlide: newSlide, layout: layout,
+    cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy };
+})();

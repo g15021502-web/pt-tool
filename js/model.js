@@ -27,6 +27,8 @@ var Model = (function () {
     { id: 'fade', name: '서서히' }, { id: 'up', name: '아래에서 위로' }, { id: 'left', name: '왼쪽에서' }, { id: 'right', name: '오른쪽에서' },
     { id: 'zoom', name: '커지며' }, { id: 'wipe', name: '닦아내기' }, { id: 'flip', name: '세우기(3D)' }
   ];
+  var EXITS = [{ id: 'fade', name: '사라지기' }, { id: 'down', name: '아래로 사라지기' }, { id: 'dim', name: '흐리게' }];
+  var EMPHS = [{ id: 'color', name: '강조색으로' }, { id: 'grow', name: '조금 크게' }];
   function trDur(t) { for (var i = 0; i < TRANS.length; i++) if (TRANS[i].id === t) return TRANS[i].d; return 300; }
   function num(v, d, a, b) { v = +v; if (!isFinite(v)) v = d; return Math.max(a, Math.min(b, v)); }
 
@@ -217,6 +219,13 @@ var Model = (function () {
     if (e.anim && ANIMS.some(function (a) { return a.id === e.anim.t; })) {
       out.anim = { t: e.anim.t, step: Math.round(num(e.anim.step, 1, 1, 50)), d: Math.round(num(e.anim.d, 300, 100, 3000)), delay: Math.round(num(e.anim.delay, 0, 0, 5000)) };
     }
+    // 사라지기·흐리게, 강조: 몇 번째 클릭에
+    if (e.exit && EXITS.some(function (a) { return a.id === e.exit.t; })) {
+      out.exit = { t: e.exit.t, step: Math.round(num(e.exit.step, 1, 1, 50)), d: Math.round(num(e.exit.d, 200, 100, 3000)) };
+    }
+    if (e.emph && EMPHS.some(function (a) { return a.id === e.emph.t; })) {
+      out.emph = { t: e.emph.t, step: Math.round(num(e.emph.step, 1, 1, 50)), d: Math.round(num(e.emph.d, 200, 100, 3000)) };
+    }
     // 3D 기울기
     if (e.t3d && (+e.t3d.rx || +e.t3d.ry)) {
       out.t3d = { rx: num(e.t3d.rx, 0, -70, 70), ry: num(e.t3d.ry, 0, -70, 70), p: Math.round(num(e.t3d.p, 1600, 300, 6000)) };
@@ -277,7 +286,7 @@ var Model = (function () {
     return o;
   }
 
-  return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS, TRANS: TRANS, ANIMS: ANIMS, trDur: trDur,
+  return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS, TRANS: TRANS, ANIMS: ANIMS, EXITS: EXITS, EMPHS: EMPHS, trDur: trDur,
     uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
     textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, newSlide: newSlide, layout: layout,
     cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy };

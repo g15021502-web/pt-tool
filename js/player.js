@@ -20,18 +20,41 @@ function PtPlayer(stage, opt) {
   function settle() { running.slice().forEach(function (a) { try { a.finish(); } catch (e) {} }); running = []; }
 
   /* ---------- 요소 보이기 ---------- */
-  function shown(el) {
-    if (el.hasAttribute('data-hide')) return !!el._on; // 누르면 보이는 요소는 클릭 순서와 상관없음
-    var k = +el.getAttribute('data-step') || 0;
-    return k <= step;
+  // 지금 단계에서 이 요소가 어떤 모습인지: 보임, 흐림, 강조
+  function state(el) {
+    var x = data(el, 'data-exit'), m = data(el, 'data-emph');
+    var vis = el.hasAttribute('data-hide') ? !!el._on : (+el.getAttribute('data-step') || 0) <= step; // 누르면 보이는 요소는 클릭 순서와 상관없음
+    if (x && x.t !== 'dim' && step >= x.step) vis = false;
+    return { vis: vis, dim: !!(x && x.t === 'dim' && step >= x.step), emph: m && step >= m.step ? m : null, x: x };
   }
+  function shown(el) { return state(el).vis; }
   function refresh(animStep) {
-    all(wrap, '[data-step],[data-hide]').forEach(function (el) {
+    all(wrap, '[data-step],[data-hide],[data-exit],[data-emph]').forEach(function (el) {
       if (el._nb) return;
-      var on = shown(el), was = el.style.visibility === 'visible';
-      el.style.visibility = on ? 'visible' : 'hidden';
-      if (on && !was && animStep != null && (+el.getAttribute('data-step') || 0) === animStep) build(el);
+      var st = state(el), was = el.style.visibility !== 'hidden';
+      if (st.vis && !was) {
+        el.style.visibility = 'visible';
+        if (animStep != null && (+el.getAttribute('data-step') || 0) === animStep) build(el);
+      } else if (!st.vis && was) {
+        if (animStep != null && st.x && st.x.step === animStep) leave(el, st.x);
+        else el.style.visibility = 'hidden';
+      } else el.style.visibility = st.vis ? 'visible' : 'hidden';
+      el.classList.toggle('dim', st.dim);
+      el.classList.toggle('emph-c', !!(st.emph && st.emph.t === 'color'));
+      el.classList.toggle('emph-g', !!(st.emph && st.emph.t === 'grow'));
+      var d = (st.emph || st.x || {}).d; if (d) el.style.setProperty('--ed', (opt.reduce ? 150 : d) + 'ms');
     });
+  }
+  // 사라지기: 움직임이 끝나면 감춘다
+  function leave(el, x) {
+    var base = el.style.transform || '', d = opt.reduce ? 150 : (x.d || 200);
+    var end = function () { el.style.visibility = shown(el) ? 'visible' : 'hidden'; };
+    var f = x.t === 'down' && !opt.reduce
+      ? [{ opacity: getComputedStyle(el).opacity, transform: base || 'none' }, { opacity: 0, transform: ('translate(0,32px) ' + base).trim() }]
+      : [{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }];
+    var a = play(el, f, { duration: d, easing: 'cubic-bezier(.3,0,.8,.15)', fill: 'forwards' });
+    if (!a) return end();
+    a.onfinish = function () { var k = running.indexOf(a); if (k > -1) running.splice(k, 1); end(); a.cancel(); };
   }
   function build(el, a) {
     a = a || data(el, 'data-anim') || { t: 'fade', d: 300, delay: 0 };
@@ -66,7 +89,10 @@ function PtPlayer(stage, opt) {
     var old = wrap, nw = make(i), sl = nw.firstElementChild;
     stage.appendChild(nw);
     wrap = nw; cur = i;
-    max = all(nw, '[data-step]:not([data-hide])').reduce(function (m, el) { return Math.max(m, +el.getAttribute('data-step') || 0); }, 0);
+    max = all(nw, '[data-step],[data-exit],[data-emph]').reduce(function (m, el) {
+      var k = el.hasAttribute('data-hide') ? 0 : +el.getAttribute('data-step') || 0, x = data(el, 'data-exit'), e = data(el, 'data-emph');
+      return Math.max(m, k, x ? x.step : 0, e ? e.step : 0);
+    }, 0);
     step = s === 'end' ? max : Math.min(s || 0, max);
     all(nw, '[data-hide]').forEach(function (el) { el.classList.remove('hid'); });
     // 돌아가기 단추는 다른 장에서 이동해 왔을 때만 보인다

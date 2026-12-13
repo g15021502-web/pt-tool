@@ -26,6 +26,8 @@ var Editor = (function () {
       stroke: '<path d="M3 17 15 5l2 2L5 19H3z"/>',
       arrange: '<rect x="3" y="3" width="9" height="9"/><rect x="8" y="8" width="9" height="9" fill="currentColor" fill-opacity=".25"/>',
       slide: '<rect x="2.5" y="4" width="15" height="11" rx="1"/><path d="M10 7v5M7.5 9.5h5"/>',
+      grid: '<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><path d="M5 6h10v8H5z" stroke-dasharray="2 1.6"/><path d="M8.3 6v8M11.7 6v8"/>',
+      order: '<path d="M8 5h9M8 10h9M8 15h9"/><path d="M3 4.5h1.5V8M3.5 12.5c0-1 2.4-1 2.4.2 0 .9-2.4 1.4-2.4 3h2.6"/>',
       grow: '<path d="M3 16 7.5 4h1L13 16M5 12h6M15 7l2-2 2 2M17 5v6"/>', shrink: '<path d="M3 16 7.5 4h1L13 16M5 12h6M15 9l2 2 2-2M17 5v6"/>'
     }[name];
     return '<svg viewBox="0 0 20 20" width="20" height="20" style="fill:none" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
@@ -49,9 +51,9 @@ var Editor = (function () {
       '<button class="btn accent" id="play">발표</button></header>' +
       '<div class="ribbon" id="rb" role="toolbar" aria-label="편집 도구">' +
       '<div class="rg"><button class="tb wide" data-c="newSlide" aria-haspopup="menu">' + I('slide') + '<span>새 슬라이드</span></button></div>' +
-      '<div class="rg"><button class="tb wide" data-c="addText" title="텍스트 상자">' + I('text') + '<span>텍스트 상자</span></button>' +
-      '<button class="tb wide" data-c="addShape" aria-haspopup="true">' + I('shape') + '<span>도형</span></button>' +
-      '<button class="tb wide" data-c="addImage">' + I('image') + '<span>그림</span></button></div>' +
+      '<div class="rg"><button class="tb wide" data-c="addText" title="텍스트 상자" aria-label="텍스트 상자">' + I('text') + '<span>텍스트 상자</span></button>' +
+      '<button class="tb wide" data-c="addShape" aria-haspopup="true" aria-label="도형" title="도형">' + I('shape') + '<span>도형</span></button>' +
+      '<button class="tb wide" data-c="addImage" aria-label="그림" title="그림">' + I('image') + '<span>그림</span></button></div>' +
       '<div class="rg"><select class="tsel" id="fsize" aria-label="글자 크기(pt)" title="글자 크기(pt)">' +
       SIZES.map(function (p) { return '<option value="' + p + '">' + p + '</option>'; }).join('') + '<option value="" hidden></option></select>' +
       '<button class="tb" data-c="grow" title="글자 크게" aria-label="글자 크게">' + I('grow') + '</button>' +
@@ -72,7 +74,9 @@ var Editor = (function () {
       '<button class="tb" data-c="indent" title="들여쓰기 (Tab)" aria-label="들여쓰기">' + I('indent') + '</button></div>' +
       '<div class="rg"><button class="tb col" data-c="fill" title="도형 채우기" aria-label="도형 채우기" aria-haspopup="true">' + I('fill') + '<span class="bar-c" id="fillc"></span></button>' +
       '<button class="tb col" data-c="stroke" title="도형 윤곽선" aria-label="도형 윤곽선" aria-haspopup="true">' + I('stroke') + '<span class="bar-c" id="strokec"></span></button>' +
-      '<button class="tb wide" data-c="arrange" aria-haspopup="menu">' + I('arrange') + '<span>정렬</span></button></div>' +
+      '<button class="tb wide" data-c="arrange" aria-haspopup="menu" aria-label="정렬" title="정렬">' + I('arrange') + '<span>정렬</span></button></div>' +
+      '<div class="rg"><button class="tb wide opt" data-c="guides" aria-label="안내선" aria-pressed="false" title="안전 영역(가장자리 5%)과 12단 격자">' + I('grid') + '<span>안내선</span></button>' +
+      '<button class="tb wide opt" data-c="fxorder" aria-label="효과 순서" title="이 장의 클릭 효과 순서 보기">' + I('order') + '<span>효과 순서</span></button></div>' +
       '</div>' +
       '<div class="editor2">' +
       '<nav class="thumbs" id="thumbs" aria-label="슬라이드 목록"></nav>' +
@@ -190,8 +194,35 @@ var Editor = (function () {
         if (guides.x != null) out += '<div class="guide gv" style="left:' + (g.ox + guides.x * g.s) + 'px"></div>';
         if (guides.y != null) out += '<div class="guide gh" style="top:' + (g.oy + guides.y * g.s) + 'px"></div>';
       }
+      if (guidesOn) out = guideHTML(g) + out;
       if (marq) out += '<div class="marq" style="left:' + (g.ox + marq.x * g.s) + 'px;top:' + (g.oy + marq.y * g.s) + 'px;width:' + marq.w * g.s + 'px;height:' + marq.h * g.s + 'px"></div>';
       ov.innerHTML = out;
+    }
+    /* ---------- 안내선: 안전 영역(각 변 5%)과 12단 격자, 경고 ---------- */
+    var guidesOn = localStorage.getItem('pt-guides') === '1';
+    var SAFE = { x: 96, y: 54, w: 1728, h: 972 }, GUT = 24, COLW = (1728 - 11 * GUT) / 12;
+    function colEdges() { var a = []; for (var i = 0; i < 12; i++) { var x0 = SAFE.x + i * (COLW + GUT); a.push(x0, x0 + COLW); } return a; }
+    function minFont(e) {
+      var m = e.s ? e.s.fs : 99, re = /font-size:\s*(\d+(?:\.\d+)?)px/g, k;
+      while ((k = re.exec(e.html || ''))) m = Math.min(m, +k[1]);
+      return m;
+    }
+    function guideHTML(g) {
+      var out = '<div class="gsafe" style="left:' + (g.ox + SAFE.x * g.s) + 'px;top:' + (g.oy + SAFE.y * g.s) + 'px;width:' + SAFE.w * g.s + 'px;height:' + SAFE.h * g.s + 'px"></div>';
+      for (var i = 0; i < 12; i++) out += '<div class="gcol" style="left:' + (g.ox + (SAFE.x + i * (COLW + GUT)) * g.s) + 'px;top:' + (g.oy + SAFE.y * g.s) + 'px;width:' + COLW * g.s + 'px;height:' + SAFE.h * g.s + 'px"></div>';
+      var outN = 0, smallN = 0;
+      els().forEach(function (e) {
+        if (!hasText(e) || !Model.plain(e.html || '')) return;
+        var full = e.type === 'shape' && (e.w >= 1728 || e.h >= 972);
+        var outside = !full && (e.x < SAFE.x - 1 || e.y < SAFE.y - 1 || e.x + e.w > SAFE.x + SAFE.w + 1 || e.y + e.h > SAFE.y + SAFE.h + 1);
+        var small = minFont(e) < 36;
+        if (!outside && !small) return;
+        if (outside) outN++; if (small) smallN++;
+        out += '<div class="gwarn-box' + (outside ? ' out' : '') + '" style="left:' + (g.ox + e.x * g.s) + 'px;top:' + (g.oy + e.y * g.s) + 'px;width:' + e.w * g.s + 'px;height:' + e.h * g.s + 'px" title="' +
+          (outside ? '안전 영역 밖 ' : '') + (small ? '글자 ' + (minFont(e) / 2) + 'pt(18pt보다 작음)' : '') + '"></div>';
+      });
+      if (outN || smallN) out += '<div class="gwarn">' + [outN ? '안전 영역 밖 ' + outN + '개' : '', smallN ? '18pt보다 작은 글 ' + smallN + '개' : ''].filter(Boolean).join(' · ') + '</div>';
+      return out;
     }
     function redrawAll() { drawThumbs(); drawCanvas(); drawPanel(); syncToolbar(); }
     function setSel(ids) {
@@ -431,6 +462,8 @@ var Editor = (function () {
       var textOn = !!(editingId || ts.length);
       $$('.rg button, .rg select', rb).forEach(function (b) {
         var c = b.dataset.c || b.id;
+        if (c === 'guides') { b.setAttribute('aria-pressed', String(guidesOn)); return; }
+        if (c === 'fxorder') return;
         if (/^(newSlide|addText|addShape|addImage|arrange)$/.test(c)) { if (c === 'arrange') b.disabled = !sel.length; return; }
         if (c === 'fill' || c === 'stroke') { b.disabled = !shapes.length; return; }
         b.disabled = !textOn;
@@ -686,6 +719,7 @@ var Editor = (function () {
     }
     function snap(box, dx, dy, others) {
       var t = 7 / G().s, xs = [0, 960, 1920], ys = [0, 540, 1080];
+      if (guidesOn) { xs = xs.concat(colEdges()); ys.push(SAFE.y, SAFE.y + SAFE.h); }
       others.forEach(function (o) { xs.push(o.x, o.x + o.w / 2, o.x + o.w); ys.push(o.y, o.y + o.h / 2, o.y + o.h); });
       var bx = t, by = t, ax = 0, ay = 0, gx = null, gy = null;
       [0, box.w / 2, box.w].forEach(function (off) {
@@ -775,6 +809,12 @@ var Editor = (function () {
       var c = b.dataset.c;
       switch (c) {
         case 'newSlide': return layoutMenu(b);
+        case 'guides': guidesOn = !guidesOn; localStorage.setItem('pt-guides', guidesOn ? '1' : '0'); b.setAttribute('aria-pressed', String(guidesOn)); drawOverlay(); return;
+        case 'fxorder':
+          if (editingId) endEdit(); setSel([]);
+          var hh = panel.querySelectorAll('.pgroup h3');
+          for (var q = 0; q < hh.length; q++) if (hh[q].textContent === '효과 순서') { hh[q].scrollIntoView({ block: 'start', inline: 'nearest' }); panel.scrollLeft = 0; hh[q].parentNode.classList.add('flash'); setTimeout(function (n) { n.classList.remove('flash'); }.bind(null, hh[q].parentNode), 900); }
+          return;
         case 'addText': return addText();
         case 'addShape': if (editingId) endEdit(); return shapeMenu(b);
         case 'addImage': if (editingId) endEdit(); return pickImage();
@@ -817,6 +857,7 @@ var Editor = (function () {
           (s.tr && s.tr.t !== 'none' ? '<div class="grid2">' + numIn('trd', '길이', s.tr.d, 50, 'ms') + '</div>' : '') +
           '<div class="row wrap"><button class="btn ghost small" data-act="trPrev"' + (cur === 0 ? ' disabled' : '') + '>미리 보기</button>' +
           '<button class="btn ghost small" data-act="trAll">모든 장에 같게</button></div></div>' +
+          orderPanel() +
           '<div class="pgroup"><h3>발표 전체 색</h3>' + seg('theme', Render.THEMES.map(function (t) { return [t.id, t.name]; }), deck.theme) + '</div>' +
           '<div class="pgroup"><h3>슬라이드</h3><div class="row wrap">' +
           '<button class="btn ghost small" data-act="dupSlide">복제</button>' +
@@ -859,7 +900,9 @@ var Editor = (function () {
     }
     var REDUCE = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     var fx = PtPlayer(document.createElement('div'), { n: 0, reduce: REDUCE });
-    function maxStep() { return els().reduce(function (m, x) { return Math.max(m, x.anim ? x.anim.step : 0); }, 0); }
+    function maxStep() {
+      return els().reduce(function (m, x) { return Math.max(m, x.anim && !x.hide ? x.anim.step : 0, x.emph ? x.emph.step : 0, x.exit ? x.exit.step : 0); }, 0);
+    }
     // 앞 장에서 이 장으로 넘어가는 모습을 캔버스 위에서 보여 준다
     function previewTr() {
       if (cur === 0) return;
@@ -880,6 +923,66 @@ var Editor = (function () {
       var k = Model.SHAPES.filter(function (q) { return q.id === x.kind; })[0];
       return x.type === 'shape' ? (k ? k.name : '도형') : '글상자';
     }
+    /* ---------- 효과 순서 목록 ---------- */
+    var FXKIND = { anim: '나타나기', emph: '강조', exit: '사라지기' };
+    function fxItems() {
+      var out = [];
+      els().forEach(function (x) {
+        ['anim', 'emph', 'exit'].forEach(function (k) {
+          if (!x[k] || (k === 'anim' && x.hide)) return;
+          var list = k === 'anim' ? Model.ANIMS : k === 'emph' ? Model.EMPHS : Model.EXITS;
+          var nm = list.filter(function (q) { return q.id === x[k].t; })[0];
+          out.push({ el: x, key: k, step: x[k].step, label: nm ? nm.name : x[k].t });
+        });
+      });
+      return out.sort(function (a, b) { return a.step - b.step; });
+    }
+    function orderPanel() {
+      var items = fxItems(), hidden = els().filter(function (x) { return x.hide; });
+      var out = '<div class="pgroup"><h3>효과 순서</h3>';
+      if (!items.length && !hidden.length) return out + '<p class="hint">이 장에는 클릭 효과가 없습니다. 요소를 고른 뒤 "나타나기", "강조", "사라지기"에서 넣습니다.</p></div>';
+      var last = null;
+      items.forEach(function (it) {
+        if (it.step !== last) { out += (last !== null ? '</ol>' : '') + '<p class="sub-h">클릭 ' + it.step + '</p><ol class="olist">'; last = it.step; }
+        var ref = it.el.id + '|' + it.key;
+        out += '<li><button class="oname" data-osel="' + it.el.id + '">' + esc(elName(it.el)) + '<em>' + FXKIND[it.key] + ' · ' + esc(it.label) + '</em></button>' +
+          '<button class="tb" data-om="' + ref + '|-1" aria-label="' + esc(elName(it.el)) + ' ' + FXKIND[it.key] + ' 앞 단계로" title="앞 단계로">▲</button>' +
+          '<button class="tb" data-om="' + ref + '|1" aria-label="' + esc(elName(it.el)) + ' ' + FXKIND[it.key] + ' 뒤 단계로" title="뒤 단계로">▼</button></li>';
+      });
+      if (last !== null) out += '</ol>';
+      if (hidden.length) out += '<p class="sub-h">누르면 나타남</p><ol class="olist">' + hidden.map(function (x) {
+        return '<li><button class="oname" data-osel="' + x.id + '">' + esc(elName(x)) + '<em>처음에 숨김</em></button></li>'; }).join('') + '</ol>';
+      return out + '<p class="hint">같은 클릭 안에서 ▲를 누르면 앞으로 따로 떼고, 혼자일 때 누르면 앞 단계와 합칩니다.</p>' +
+        '<button class="btn ghost small" data-act="slidePlay"' + (items.length ? '' : ' disabled') + '>이 장 재생해 보기</button></div>';
+    }
+    // 단계 옮기기: 같은 단계에 다른 효과가 있으면 0.5만큼 옮겨 새 단계로 떼고, 혼자면 옆 단계와 합친 뒤 1부터 다시 번호를 매긴다
+    function moveFx(id, key, dir) {
+      var items = fxItems(), it = items.filter(function (q) { return q.el.id === id && q.key === key; })[0]; if (!it) return;
+      var s0 = it.step, alone = items.filter(function (q) { return q.step === s0; }).length === 1;
+      var steps = items.map(function (q) { return q.step; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      var ns = alone ? s0 + dir : s0 + dir * 0.5;
+      if (alone && steps.indexOf(ns) < 0) { if (dir < 0 ? s0 === steps[0] : s0 === steps[steps.length - 1]) return; }
+      push();
+      it.el[key].step = ns;
+      var vals = fxItems().map(function (q) { return q.el[q.key].step; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+      els().forEach(function (x) { ['anim', 'emph', 'exit'].forEach(function (k) { if (x[k] && !(k === 'anim' && x.hide)) x[k].step = vals.indexOf(x[k].step) + 1; }); });
+      changed(); drawCanvas(); drawPanel();
+      var b = panel.querySelector('[data-om="' + id + '|' + key + '|' + dir + '"]'); if (b) b.focus();
+    }
+    // 이 장을 처음부터 마지막 단계까지 캔버스 위에서 재생
+    function playSlide() {
+      var box = document.createElement('div');
+      box.className = 'tr-prev fit'; box.setAttribute('aria-hidden', 'true');
+      canvas.appendChild(box); Render.fit(box);
+      var s1 = slide(), pl = PtPlayer(box, { n: 1, reduce: REDUCE, html: function () { return Render.slideHTML(s1, deck.theme, { play: true }); } });
+      pl.go(0);
+      var k = 0, tm = setInterval(function () {
+        if (k++ >= pl.max) { clearInterval(tm); setTimeout(function () { box.remove(); }, 400); return; }
+        pl.next();
+      }, 900);
+      box.addEventListener('pointerdown', function () { clearInterval(tm); box.remove(); });
+      box.style.pointerEvents = 'auto';
+    }
     function fxPanel(list) {
       var e = list[0], one = list.length === 1, a = e.anim;
       var out = '<div class="pgroup"><h3>나타나기</h3><label class="lbl">효과<select class="input" data-sel="anim">' +
@@ -888,6 +991,14 @@ var Editor = (function () {
       if (a) out += '<div class="grid3">' + numIn('astep', '클릭 순서', a.step, 1) + numIn('ad', '길이', a.d, 50, 'ms') + numIn('adelay', '지연', a.delay, 50, 'ms') + '</div>' +
         '<p class="hint">같은 순서끼리는 한 번 누를 때 함께 나타납니다.</p><button class="btn ghost small" data-act="animPrev">미리 보기</button>';
       out += '</div>';
+      var m = e.emph, x = e.exit;
+      out += '<div class="pgroup"><h3>강조</h3><label class="lbl">효과<select class="input" data-sel="emph">' +
+        '<option value="">없음</option>' + Model.EMPHS.map(function (q) { return '<option value="' + q.id + '"' + (m && m.t === q.id ? ' selected' : '') + '>' + q.name + '</option>'; }).join('') + '</select></label>' +
+        (m ? '<div class="grid2">' + numIn('mstep', '클릭 순서', m.step, 1) + numIn('md', '길이', m.d, 50, 'ms') + '</div>' : '') + '</div>';
+      out += '<div class="pgroup"><h3>사라지기·흐리게</h3><label class="lbl">효과<select class="input" data-sel="exit">' +
+        '<option value="">없음</option>' + Model.EXITS.map(function (q) { return '<option value="' + q.id + '"' + (x && x.t === q.id ? ' selected' : '') + '>' + q.name + '</option>'; }).join('') + '</select></label>' +
+        (x ? '<div class="grid2">' + numIn('xstep', '클릭 순서', x.step, 1) + numIn('xd', '길이', x.d, 50, 'ms') + '</div>' +
+          '<p class="hint">흐리게는 지나간 단계를 옅게 남길 때 씁니다.</p>' : '') + '</div>';
       if (!one) return out;
       var t = e.t3d || { rx: 0, ry: 0, p: 1600 };
       out += '<div class="pgroup"><h3>3D 기울기</h3><div class="grid3">' + numIn('rx', '앞뒤', t.rx, 5, '도') + numIn('ry', '좌우', t.ry, 5, '도') + numIn('pp', '원근', t.p, 100, 'px') + '</div>' +
@@ -917,6 +1028,8 @@ var Editor = (function () {
     panel.addEventListener('click', function (ev) {
       var b = ev.target.closest('button'); if (!b) return;
       var list = selEls(), e = list[0];
+      if (b.dataset.osel) { setSel([b.dataset.osel]); return; }
+      if (b.dataset.om) { var om = b.dataset.om.split('|'); return moveFx(om[0], om[1], +om[2]); }
       if (b.dataset.pick) {
         var k = b.dataset.pick;
         if (k === 'bg') return colorPop(b, { none: '기본 바탕' }, function (v) { push(); slide().bg = v === 'none' ? '' : v; changed(); drawCanvas(); drawPanel(); });
@@ -933,6 +1046,7 @@ var Editor = (function () {
       switch (b.dataset.act) {
         case 'bgimg': return pickImage('bg');
         case 'trPrev': return previewTr();
+        case 'slidePlay': return playSlide();
         case 'trAll':
           push(); var tr = slide().tr ? Model.copy(slide().tr) : undefined;
           deck.slides.forEach(function (q) { q.tr = tr ? Model.copy(tr) : undefined; }); changed(true); h.toast('모든 장의 넘김 효과를 같게 했습니다'); return;
@@ -962,6 +1076,18 @@ var Editor = (function () {
         var av = t.value, nextStep = maxStep() + 1;
         setProp(list, function (x) { x.anim = av ? { t: av, step: x.anim ? x.anim.step : nextStep, d: x.anim ? x.anim.d : 300, delay: x.anim ? x.anim.delay : 0 } : undefined; if (!av) delete x.anim; });
         drawPanel(); if (av) list.forEach(function (x) { var nd = node(x.id); if (nd) fx.build(nd, x.anim); }); return;
+      }
+      if (t.dataset.sel === 'emph' || t.dataset.sel === 'exit') {
+        var key = t.dataset.sel, ev2 = t.value, ns = maxStep() + 1, dd = 200;
+        setProp(list, function (x) { if (!ev2) delete x[key]; else x[key] = { t: ev2, step: x[key] ? x[key].step : ns, d: x[key] ? x[key].d : dd }; });
+        drawPanel(); return;
+      }
+      if (/^(mstep|md|xstep|xd)$/.test(t.dataset.n)) {
+        var nv2 = parseFloat(t.value); if (!isFinite(nv2)) return;
+        var k2 = t.dataset.n[0] === 'm' ? 'emph' : 'exit', isStep = /step$/.test(t.dataset.n);
+        return setProp(list.filter(function (x) { return x[k2]; }), function (x) {
+          if (isStep) x[k2].step = Math.max(1, Math.min(50, Math.round(nv2))); else x[k2].d = Math.max(100, Math.min(3000, Math.round(nv2)));
+        }, 'panel:' + t.dataset.n);
       }
       if (t.dataset.n === 'astep' || t.dataset.n === 'ad' || t.dataset.n === 'adelay') {
         var nv = parseFloat(t.value); if (!isFinite(nv)) return;

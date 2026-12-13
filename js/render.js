@@ -40,6 +40,15 @@ var Render = (function () {
     '.slide .el.hid{visibility:hidden}',
     '.slide.editing .el.hid{visibility:visible;opacity:.4!important;outline:3px dashed var(--muted);outline-offset:4px}',
     '.slide [data-click]{cursor:pointer}',
+    /* 흐리게·강조(발표 때 클릭 단계에 따라 붙음) */
+    '.slide .el.fx-t{transition:opacity var(--ed,200ms) cubic-bezier(.2,0,0,1),scale var(--ed,200ms) cubic-bezier(.2,0,0,1)}',
+    '.slide .el.fx-t .tc,.slide .el.fx-t .tc *{transition:color var(--ed,200ms)}',
+    '.slide .el.fx-t>svg *{transition:fill var(--ed,200ms),stroke var(--ed,200ms)}',
+    '.slide .el.dim{opacity:.3!important}',
+    '.slide .el.emph-g{scale:1.08}',
+    '.slide .el-text.emph-c .tc,.slide .el-text.emph-c .tc *{color:var(--accent)!important}',
+    '.slide .el-shape.emph-c>svg [fill]:not([fill=none]){fill:var(--accent)}',
+    '.slide .el-shape.emph-c>svg line{stroke:var(--accent)}',
     '.slide [data-click]:focus-visible{outline:6px solid var(--accent);outline-offset:6px}',
     '.slide .fx-b{position:absolute;left:-14px;top:-14px;min-width:40px;height:40px;padding:0 10px;border-radius:20px;background:#16202a;color:#fff;font:700 24px/40px system-ui,sans-serif;text-align:center;pointer-events:none;z-index:5}'
   ].join('\n');
@@ -137,6 +146,8 @@ var Render = (function () {
     }
     var at = '';
     if (e.anim) at += ' data-step="' + e.anim.step + '" data-anim="' + esc(JSON.stringify(e.anim)) + '"';
+    if (e.exit) { at += ' data-exit="' + esc(JSON.stringify(e.exit)) + '"'; cls += ' fx-t'; }
+    if (e.emph) { at += ' data-emph="' + esc(JSON.stringify(e.emph)) + '"'; cls += ' fx-t'; }
     if (e.hide) { at += ' data-hide=""'; cls += ' hid'; }
     if (e.act) {
       at += ' data-click="' + esc(JSON.stringify(e.act)) + '"';
@@ -145,7 +156,12 @@ var Render = (function () {
         at += ' tabindex="0" role="' + (e.act.t === 'url' ? 'link' : 'button') + '" aria-label="' + esc((lab ? lab.slice(0, 60) + ', ' : '') + ACT_LABEL[e.act.t]) + '"';
       }
     }
-    var badge = edit && (e.anim || e.act) ? '<span class="fx-b" aria-hidden="true">' + (e.anim ? e.anim.step : '') + (e.act ? (e.anim ? ' ' : '') + '↗' : '') + '</span>' : '';
+    var steps = [];
+    if (e.anim && !e.hide) steps.push(e.anim.step);
+    if (e.emph) steps.push(e.emph.step + '!');
+    if (e.exit) steps.push(e.exit.step + (e.exit.t === 'dim' ? '-' : '×'));
+    if (e.act) steps.push('↗');
+    var badge = edit && steps.length ? '<span class="fx-b" aria-hidden="true">' + steps.join(' ') + '</span>' : '';
     return '<div class="' + cls + '" data-id="' + esc(e.id) + '"' + at + ' style="' + st + '">' + inner + badge + '</div>';
   }
 

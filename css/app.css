@@ -248,6 +248,19 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .menu button.danger { color: var(--danger); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 
+/* ---------- GitHub 설정 ---------- */
+.dlg.wide { width: min(560px, calc(100% - 32px)); }
+.dlg .lbl { margin-top: 12px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.help { margin-top: 16px; font-size: 15px; }
+.help summary { cursor: pointer; min-height: 32px; font-weight: 600; color: var(--primary); }
+.help ol { margin: 8px 0 0; padding-left: 20px; color: var(--muted); display: grid; gap: 4px; }
+.dlg p.warn { margin: 16px 0 0; padding: 10px 12px; font-size: 14px; color: var(--ink); background: #fff4ec; border-left: 4px solid var(--accent); }
+.dlg p.err { margin: 12px 0 0; min-height: 1.5em; font-size: 15px; color: var(--danger); }
+.dlg-act .grow { flex: 1; }
+.ghstat { margin-left: 12px; }
+.ghstat:empty { margin: 0; }
+
 /* ---------- 인쇄(PDF 저장) ---------- */
 #print-root { display: none; }
 @media print {

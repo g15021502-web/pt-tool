@@ -1,8 +1,8 @@
 /* 오프라인 동작: 앱 파일을 기기에 저장해 두고, 인터넷이 없어도 연다. 파일을 고치면 VERSION을 올린다. */
-var VERSION = 'pt-tool-v1';
+var VERSION = 'pt-tool-v2';
 var FILES = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/app.css', 'js/render.js', 'js/store.js', 'js/app.js',
+  'css/app.css', 'js/render.js', 'js/store.js', 'js/github.js', 'js/app.js',
   'fonts/PretendardVariable.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];

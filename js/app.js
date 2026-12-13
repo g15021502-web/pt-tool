@@ -112,7 +112,7 @@
   function safeName(t) { return String(t || '발표').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60); }
 
   function exportJSON(decks, name) {
-    download(name, JSON.stringify({ app: 'pt-tool', version: 1, exportedAt: new Date().toISOString(), decks: decks }), 'application/json');
+    download(name, JSON.stringify({ app: 'pt-tool', version: 1, exportedAt: new Date().toISOString(), decks: decks.map(plainDeck) }), 'application/json');
   }
 
   function exportHTML(deck) {
@@ -154,18 +154,168 @@
       var data = JSON.parse(t);
       var decks = Array.isArray(data) ? data : data.decks ? data.decks : data.slides ? [data] : [];
       if (!decks.length) throw new Error('발표가 들어 있지 않은 파일입니다');
-      return decks.filter(function (d) { return d && Array.isArray(d.slides); }).map(function (d) {
-        var nd = newDeck(String(d.title || '가져온 발표'), d.slides.map(function (s) {
-          var x = newSlide(Render.LAYOUTS.some(function (l) { return l.id === s.layout; }) ? s.layout : 'text');
-          ['title', 'body', 'caption', 'number', 'label', 'label2', 'body2', 'notes', 'alt'].forEach(function (k) { if (typeof s[k] === 'string') x[k] = s[k]; });
-          if (typeof s.image === 'string' && /^data:image\//.test(s.image)) x.image = s.image;
-          if (s.fit === 'contain') x.fit = 'contain';
-          return x;
-        }));
-        if (Render.THEMES.some(function (t) { return t.id === d.theme; })) nd.theme = d.theme;
-        if (!nd.slides.length) nd.slides.push(newSlide('cover'));
-        return nd;
+      return decks.filter(function (d) { return d && Array.isArray(d.slides); }).map(function (d) { return cleanDeck(d, false); });
+    });
+  }
+
+  // 파일에서 읽은 발표를 앱 형식으로 정리한다. keepId면 id·날짜를 그대로 둔다(동기화용).
+  function cleanDeck(d, keepId) {
+    var nd = newDeck(String(d.title || '가져온 발표'), d.slides.map(function (s) {
+      var x = newSlide(Render.LAYOUTS.some(function (l) { return l.id === s.layout; }) ? s.layout : 'text');
+      ['title', 'body', 'caption', 'number', 'label', 'label2', 'body2', 'notes', 'alt'].forEach(function (k) { if (typeof s[k] === 'string') x[k] = s[k]; });
+      if (keepId && typeof s.id === 'string') x.id = s.id;
+      if (typeof s.image === 'string' && /^data:image\//.test(s.image)) x.image = s.image;
+      if (s.fit === 'contain') x.fit = 'contain';
+      return x;
+    }));
+    if (Render.THEMES.some(function (t) { return t.id === d.theme; })) nd.theme = d.theme;
+    if (!nd.slides.length) nd.slides.push(newSlide('cover'));
+    if (keepId && /^[a-z0-9]{6,40}$/.test(d.id || '')) {
+      nd.id = d.id;
+      if (typeof d.createdAt === 'number') nd.createdAt = d.createdAt;
+      if (typeof d.updatedAt === 'number') nd.updatedAt = d.updatedAt;
+    }
+    return nd;
+  }
+
+  /* ---------- GitHub 저장소와 맞추기(동기화) ----------
+     저장소 폴더에 발표 하나당 파일 하나(제목__id.json). 같은 발표가 양쪽에서 바뀌었으면 나중에 고친 쪽을 남긴다. */
+  var ghQueue = Promise.resolve(), ghLast = 0;
+  function plainDeck(d) {
+    return { app: 'pt-tool', version: 1, id: d.id, title: d.title, theme: d.theme, createdAt: d.createdAt, updatedAt: d.updatedAt, slides: d.slides };
+  }
+  function ghPath(d) { return GH.folder() + '/' + safeName(d.title).replace(/\s+/g, '_') + '__' + d.id + '.json'; }
+  function ghId(name) { var m = /__([a-z0-9]{6,40})\.json$/i.exec(name); return m ? m[1] : null; }
+
+  function ghUpload(d, r) {
+    var path = ghPath(d), text = JSON.stringify(plainDeck(d), null, 1);
+    var msg = '발표 저장: ' + d.title;
+    var p = (r && r.path !== path)
+      ? GH.write(path, text, null, msg).then(function (sha) { return GH.remove(r.path, r.sha, '발표 이름 바뀜: ' + d.title).then(function () { return sha; }); })
+      : GH.write(path, text, r && r.sha, msg);
+    return p.then(function (sha) { d.gh = { path: path, sha: sha, at: d.updatedAt }; return Store.put(d); });
+  }
+
+  // onlyId를 주면 그 발표 하나만 맞춘다
+  function ghSync(onlyId) {
+    var run = function () {
+      var res = { up: 0, down: 0, del: 0 };
+      return Promise.all([GH.list(), Store.all()]).then(function (v) {
+        var remote = {}, locals = v[1] || [];
+        v[0].forEach(function (f) { var id = ghId(f.name); if (id) remote[id] = f; });
+        var steps = [];
+        // 이 기기에서 지운 발표는 저장소에서도 지운다
+        GH.deleted().forEach(function (id) {
+          if (onlyId && id !== onlyId) return;
+          var r = remote[id]; delete remote[id];
+          steps.push(function () {
+            return (r ? GH.remove(r.path, r.sha, '발표 삭제') : Promise.resolve()).then(function () { GH.markDeleted(id, false); if (r) res.del++; });
+          });
+        });
+        locals.forEach(function (d) {
+          if (onlyId && d.id !== onlyId) return;
+          // 손대지 않은 예시 발표는 올리지 않는다
+          if (d.sample && d.updatedAt === d.createdAt && !d.gh && !remote[d.id]) {
+            // 저장소에 이미 발표가 있으면 이 기기의 예시는 치운다
+            if (v[0].length) steps.push(function () { return Store.remove(d.id); });
+            return;
+          }
+          var r = remote[d.id]; delete remote[d.id];
+          var changed = !d.gh || d.updatedAt > d.gh.at;
+          steps.push(function () {
+            if (!r) {
+              // 다른 기기에서 지운 발표: 여기서 고친 게 없으면 여기서도 지운다
+              if (d.gh && d.gh.sha && !changed) return Store.remove(d.id).then(function () { res.del++; });
+              return ghUpload(d, null).then(function () { res.up++; });
+            }
+            if (d.gh && d.gh.sha === r.sha) {
+              return changed || d.gh.path !== ghPath(d) ? ghUpload(d, r).then(function () { res.up++; }) : null;
+            }
+            return GH.read(r.path).then(function (rd) {
+              var nd = cleanDeck(rd, true);
+              if (nd.id !== d.id) return null;
+              if (nd.updatedAt > d.updatedAt) {
+                nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+                return Store.put(nd).then(function () { res.down++; });
+              }
+              if (d.updatedAt > nd.updatedAt || r.path !== ghPath(d)) return ghUpload(d, r).then(function () { res.up++; });
+              d.gh = { path: r.path, sha: r.sha, at: d.updatedAt };
+              return Store.put(d);
+            });
+          });
+        });
+        // 저장소에만 있는 발표는 받아 온다
+        if (!onlyId) Object.keys(remote).forEach(function (id) {
+          var r = remote[id];
+          steps.push(function () {
+            return GH.read(r.path).then(function (rd) {
+              if (!rd || !Array.isArray(rd.slides)) return;
+              var nd = cleanDeck(rd, true);
+              if (nd.id !== id) return;
+              nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+              return Store.put(nd).then(function () { res.down++; });
+            });
+          });
+        });
+        // 같은 브랜치에 동시에 쓰면 충돌하므로 하나씩 차례로
+        return steps.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () { ghLast = Date.now(); return res; });
       });
+    };
+    ghQueue = ghQueue.catch(function () {}).then(run);
+    return ghQueue;
+  }
+  function syncMsg(r) {
+    var parts = [];
+    if (r.down) parts.push('받음 ' + r.down);
+    if (r.up) parts.push('올림 ' + r.up);
+    if (r.del) parts.push('지움 ' + r.del);
+    return parts.length ? 'GitHub와 맞췄습니다(' + parts.join(', ') + ')' : 'GitHub와 이미 같습니다';
+  }
+
+  // GitHub 저장 설정 화면
+  function ghSettings() {
+    return new Promise(function (res) {
+      var c = GH.cfg() || {};
+      var dlg = document.createElement('dialog');
+      dlg.className = 'dlg wide';
+      dlg.innerHTML = '<form method="dialog" id="ghf"><h2>GitHub 저장소에 발표 저장</h2>' +
+        '<p>발표를 비공개 GitHub 저장소에 올려 두고, 다른 기기에서 같은 설정을 넣으면 그대로 받아 옵니다.</p>' +
+        '<label class="lbl">저장소(소유자/이름)<input class="input" name="repo" required placeholder="소유자/저장소 이름" value="' + esc(c.repo || '') + '" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
+        '<div class="row2"><label class="lbl">폴더<input class="input" name="folder" value="' + esc(c.folder || '발표자료') + '"></label>' +
+        '<label class="lbl">브랜치(비우면 기본)<input class="input" name="branch" value="' + esc(c.branch || '') + '" autocapitalize="off" spellcheck="false"></label></div>' +
+        '<label class="lbl">토큰<input class="input" name="token" type="password" ' + (c.token ? 'placeholder="저장되어 있음. 바꿀 때만 입력"' : 'required placeholder="github_pat_로 시작"') + ' autocomplete="off"></label>' +
+        '<details class="help"><summary>토큰 만드는 방법</summary><ol>' +
+        '<li>GitHub에서 Settings, Developer settings, Personal access tokens, Fine-grained tokens로 들어가 Generate new token</li>' +
+        '<li>Repository access: Only select repositories에서 발표를 저장할 저장소 하나만 고르기</li>' +
+        '<li>Permissions: Contents를 Read and write로. 다른 권한은 주지 않기</li>' +
+        '<li>Expiration(만료일)을 정하고, 만든 토큰을 위 칸에 붙여넣기</li></ol></details>' +
+        '<p class="warn">토큰은 이 기기의 브라우저 안에만 저장됩니다. 여러 사람이 쓰는 컴퓨터에서는 다 쓴 뒤 "연결 끊기"를 눌러 주세요. 기기를 잃어버리면 GitHub에서 토큰을 바로 지우면 됩니다.</p>' +
+        '<p class="err" id="gherr" role="alert"></p>' +
+        '<div class="dlg-act">' + (c.token ? '<button class="btn danger-ghost" type="button" id="ghoff">연결 끊기</button><span class="grow"></span>' : '') +
+        '<button class="btn ghost" value="cancel" formnovalidate>취소</button><button class="btn primary" type="submit" id="ghok">연결 확인 후 저장</button></div></form>';
+      document.body.appendChild(dlg);
+      var f = $('#ghf', dlg), out = null;
+      f.addEventListener('submit', function (e) {
+        if (e.submitter && e.submitter.value === 'cancel') return;
+        e.preventDefault();
+        var nc = {
+          repo: f.repo.value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''),
+          folder: f.folder.value.trim() || '발표자료',
+          branch: f.branch.value.trim(),
+          token: f.token.value.trim() || c.token || ''
+        };
+        if (!/^[\w.-]+\/[\w.-]+$/.test(nc.repo)) { $('#gherr', dlg).textContent = '저장소는 "소유자/이름" 모양으로 적어 주세요.'; return; }
+        $('#ghok', dlg).disabled = true; $('#gherr', dlg).textContent = '연결 확인 중';
+        GH.test(nc).then(function (info) {
+          nc.branch = info.branch;
+          GH.setCfg(nc); out = { ok: true, isPrivate: info.isPrivate }; dlg.close();
+        }).catch(function (er) { $('#gherr', dlg).textContent = er.message; $('#ghok', dlg).disabled = false; });
+      });
+      var off = $('#ghoff', dlg);
+      if (off) off.onclick = function () { GH.setCfg(null); out = { off: true }; dlg.close(); };
+      dlg.addEventListener('close', function () { dlg.remove(); res(out); });
+      dlg.showModal();
+      f.repo.focus();
     });
   }
 
@@ -191,6 +341,9 @@
 
   /* ---------- 처음 실행할 때 넣는 예시 ---------- */
   function sampleDeck() {
+    var d = sampleSlides(); d.sample = true; return d;
+  }
+  function sampleSlides() {
     return newDeck('발표 도구 사용법', [
       newSlide('cover', { title: '발표 도구 사용법', body: '만들고, 고치고, 어느 기기에서나 바로 발표합니다', caption: '처음 열면 보이는 예시 발표입니다. 지워도 됩니다.' }),
       newSlide('text', { title: '글자를 누르면 그 자리에서 고칩니다', body: '제목, 본문, 출처 칸을 눌러 바로 입력\n본문은 한 줄에 한 항목\n- Tab 키로 아래 단계, Shift+Tab으로 되돌리기\n오른쪽 칸에서 배치와 색을 바꿈', caption: '고친 내용은 이 기기에 저절로 저장됩니다.', notes: '발표 메모는 발표할 때 N 키나 발표자 화면에서 볼 수 있습니다.' }),
@@ -231,12 +384,13 @@
     document.title = '발표 도구';
     app.innerHTML =
       '<header class="bar"><h1 class="brand">발표 도구</h1><div class="grow"></div>' +
+      '<button class="btn ghost" id="sync" hidden>동기화</button>' +
       '<button class="btn ghost" id="more" aria-haspopup="menu">백업·가져오기</button>' +
       '<button class="btn primary" id="new">새 발표</button></header>' +
       '<main class="list-main" id="main">' +
       '<div class="list-tools"><input type="search" class="input" id="q" placeholder="제목으로 찾기" aria-label="제목으로 찾기">' +
       '<select class="input" id="sort" aria-label="정렬"><option value="updated">최근 고친 순</option><option value="created">만든 순</option><option value="title">제목 순</option></select></div>' +
-      '<p class="count" id="count" aria-live="polite"></p><ul class="deck-list" id="dl"></ul></main>' +
+      '<p class="count"><span id="count" aria-live="polite"></span><span class="ghstat" id="ghstat" aria-live="polite"></span></p><ul class="deck-list" id="dl"></ul></main>' +
       '<input type="file" id="imp" accept=".json,application/json" hidden>';
 
     var decks = [];
@@ -290,7 +444,7 @@
         } },
         { label: '복제', run: function () {
           var c = JSON.parse(JSON.stringify(d)); c.id = uid(); c.title = d.title + ' 사본'; c.createdAt = c.updatedAt = Date.now();
-          c.slides.forEach(function (s) { s.id = uid(); });
+          c.slides.forEach(function (s) { s.id = uid(); }); delete c.gh;
           Store.put(c).then(load).then(function () { toast('복제했습니다'); });
         } },
         '-',
@@ -299,8 +453,9 @@
         { label: '백업 파일(.json)로 내보내기', run: function () { exportJSON([d], safeName(d.title) + '.json'); } },
         '-',
         { label: '삭제', danger: true, run: function () {
+          if (d.gh) GH.markDeleted(d.id, true);
           Store.remove(d.id).then(load).then(function () {
-            toast('"' + d.title + '"을 지웠습니다', { label: '되돌리기', run: function () { Store.put(d).then(load); } });
+            toast('"' + d.title + '"을 지웠습니다', { label: '되돌리기', run: function () { GH.markDeleted(d.id, false); Store.put(d).then(load); } });
           });
         } }
       ]);
@@ -317,7 +472,17 @@
           var d = new Date();
           exportJSON(decks, '발표도구_백업_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json');
         } },
-        { label: '예시 발표 넣기', run: function () { Store.put(sampleDeck()).then(load); } }
+        { label: '예시 발표 넣기', run: function () { Store.put(sampleDeck()).then(load); } },
+        '-',
+        { label: GH.ready() ? 'GitHub 저장 설정 바꾸기' : 'GitHub 저장소에 저장하기(설정)', run: function () {
+          ghSettings().then(function (r) {
+            if (!r) return;
+            if (r.off) { syncUI(); toast('이 기기에서 GitHub 연결을 끊었습니다'); return; }
+            syncUI();
+            if (!r.isPrivate) toast('주의: 이 저장소는 공개 저장소입니다. 발표 내용이 누구에게나 보입니다.');
+            doSync();
+          });
+        } }
       ]);
     };
     $('#imp').onchange = function () {
@@ -338,8 +503,36 @@
       if (act === 'menu') rowMenu(b, d);
     });
 
-    // 처음 실행이면 예시 발표 하나를 넣어 둔다
+    function syncUI(text) {
+      var on = GH.ready();
+      $('#sync').hidden = !on;
+      $('#ghstat').textContent = on ? (text || (ghLast ? 'GitHub와 맞춤 ' + fmtDate(ghLast).slice(-5) : 'GitHub 저장 켜짐')) : '';
+    }
+    function doSync(quiet) {
+      if (!GH.ready()) return Promise.resolve();
+      var b = $('#sync'); b.disabled = true; b.textContent = '맞추는 중';
+      return ghSync().then(function (r) {
+        if (!$('#sync')) return;
+        b.disabled = false; b.textContent = '동기화'; syncUI();
+        if (!quiet || r.up || r.down || r.del) toast(syncMsg(r));
+        return load();
+      }).catch(function (e) {
+        if (!$('#sync')) return;
+        b.disabled = false; b.textContent = '동기화'; syncUI('GitHub 맞추기 실패');
+        toast(e.message);
+      });
+    }
+    $('#sync').onclick = function () { doSync(false); };
+    syncUI();
+
+    // 처음 실행이면 예시 발표 하나를 넣어 둔다. GitHub 저장이 켜져 있으면 열 때 한 번 맞춘다.
     load().then(function () {
+      if (GH.ready() && navigator.onLine !== false && !sessionStorage.getItem('pt-synced')) {
+        sessionStorage.setItem('pt-synced', '1');
+        localStorage.setItem('pt-seeded', '1');
+        doSync(true);
+        return;
+      }
       if (!decks.length && !localStorage.getItem('pt-seeded')) {
         localStorage.setItem('pt-seeded', '1');
         Store.put(sampleDeck()).then(load);
@@ -376,10 +569,15 @@
 
       var save = debounce(function () {
         deck.updatedAt = Date.now();
-        Store.put(deck).then(function () { saveEl.textContent = '저장됨'; saveEl.classList.remove('dirty'); })
+        // 그사이 동기화로 바뀐 GitHub 정보는 살려 둔다
+        Store.get(deck.id).then(function (old) {
+          if (old && old.gh && (!deck.gh || old.gh.at >= deck.gh.at)) deck.gh = old.gh;
+          return Store.put(deck);
+        }).then(function () { saveEl.textContent = '저장됨'; saveEl.classList.remove('dirty'); })
           .catch(function () { saveEl.textContent = '저장 실패'; toast('저장하지 못했습니다. 기기 저장 공간을 확인해 주세요.'); });
       }, 500);
-      function changed() { saveEl.textContent = '저장 중'; saveEl.classList.add('dirty'); save(); }
+      var touched = false;
+      function changed() { touched = true; saveEl.textContent = '저장 중'; saveEl.classList.add('dirty'); save(); }
       var refreshThumb = debounce(function () { drawThumb(cur); }, 250);
 
       function slide() { return deck.slides[cur]; }
@@ -594,7 +792,12 @@
           { label: 'HTML 파일로 내보내기', run: function () { exportHTML(deck); } },
           { label: 'PDF로 저장(인쇄)', run: function () { printDeck(deck); } },
           { label: '백업 파일(.json)로 내보내기', run: function () { exportJSON([deck], safeName(deck.title) + '.json'); } }
-        ]);
+        ].concat(GH.ready() ? ['-', { label: 'GitHub에 지금 저장', run: function () {
+          save.flush();
+          toast('GitHub에 올리는 중');
+          ghSync(deck.id).then(function (r) { Store.get(deck.id).then(function (d) { if (d && d.gh) deck.gh = d.gh; }); toast(r.down ? '다른 기기에서 고친 내용이 더 새것이라 그것을 받아 왔습니다. 다시 열어 주세요.' : 'GitHub에 저장했습니다'); })
+            .catch(function (e) { toast(e.message); });
+        } }] : []));
       };
 
       function onKey(e) {
@@ -612,6 +815,11 @@
       teardown = function () {
         if (saveEl.classList.contains('dirty')) save.flush();
         refreshThumb.cancel();
+        // 편집을 마치고 나가면 GitHub에도 올려 둔다(설정했을 때만)
+        if (GH.ready() && (touched || !deck.gh || deck.updatedAt > deck.gh.at)) {
+          var id = deck.id;
+          setTimeout(function () { ghSync(id).catch(function (e) { toast('GitHub에 올리지 못했습니다: ' + e.message); }); }, 700);
+        }
         document.removeEventListener('keydown', onKey);
         document.removeEventListener('visibilitychange', onHide);
         window.removeEventListener('pagehide', onHide);

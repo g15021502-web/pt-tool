@@ -15,7 +15,7 @@
   --line-strong: #b9c1ca;
   --primary: #1f5fad;
   --primary-ink: #ffffff;
-  --accent: #e2600f;          /* 발표 버튼 하나에만 */
+  --accent: #c2410c;          /* 발표 버튼 하나에만 */
   --danger: #c0262d;
   --focus: #1f5fad;
   --font: "Pretendard GOV", "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
@@ -55,7 +55,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.primary { background: var(--primary); color: var(--primary-ink); }
 .btn.primary:hover { background: #194f92; }
 .btn.accent { background: var(--accent); color: #fff; }
-.btn.accent:hover { background: #c45309; }
+.btn.accent:hover { background: #9a3412; }
 .btn.ghost { background: transparent; border-color: var(--line-strong); }
 .btn.ghost:hover:not(:disabled) { background: #e8ebef; }
 .btn.danger { background: var(--danger); color: #fff; }

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 13. (9)';
+  var APP_VERSION = '2026. 12. 13. (10)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -126,7 +126,7 @@
     var html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(deck.title) + '</title><style>' + Render.CSS +
       'html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0;overflow:hidden;touch-action:pan-y;user-select:none}' +
-      '.bar{position:fixed;left:0;bottom:0;height:6px;background:#f26a1b;transition:width .3s}' +
+      '.bar{position:fixed;left:0;bottom:0;height:6px;background:#c2410c;transition:width .3s}' +
       '.num{position:fixed;right:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}#print{display:none}' +
       '@media print{html,body{overflow:visible;background:#fff}#stage,.bar,.num{display:none}#print{display:block}.pp{position:relative;width:16in;height:9in;page-break-after:always;--s:.8;--ox:0px;--oy:0px;overflow:hidden}@page{size:16in 9in;margin:0}}' +
       '</style></head><body><div id="stage" aria-live="polite"></div><div id="print">' + printPages + '</div><div class="bar"></div><div class="num"></div>' +

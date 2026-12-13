@@ -27,6 +27,7 @@ function PtPlayer(stage, opt) {
   }
   function refresh(animStep) {
     all(wrap, '[data-step],[data-hide]').forEach(function (el) {
+      if (el._nb) return;
       var on = shown(el), was = el.style.visibility === 'visible';
       el.style.visibility = on ? 'visible' : 'hidden';
       if (on && !was && animStep != null && (+el.getAttribute('data-step') || 0) === animStep) build(el);
@@ -68,6 +69,8 @@ function PtPlayer(stage, opt) {
     max = all(nw, '[data-step]:not([data-hide])').reduce(function (m, el) { return Math.max(m, +el.getAttribute('data-step') || 0); }, 0);
     step = s === 'end' ? max : Math.min(s || 0, max);
     all(nw, '[data-hide]').forEach(function (el) { el.classList.remove('hid'); });
+    // 돌아가기 단추는 다른 장에서 이동해 왔을 때만 보인다
+    all(nw, '[data-click]').forEach(function (el) { var a = data(el, 'data-click'); if (a && a.t === 'back' && !hist.length) { el._nb = true; el.style.visibility = 'hidden'; } });
     refresh(null);
     transition(old, nw, dir, (sl && data(sl, 'data-tr')) || { t: 'fade', d: 300 });
     if (opt.onchange) opt.onchange(cur, step, max);
@@ -106,16 +109,17 @@ function PtPlayer(stage, opt) {
   /* ---------- 앞뒤로 ---------- */
   function next() {
     if (step < max) { settle(); step++; refresh(step); if (opt.onchange) opt.onchange(cur, step, max); return true; }
-    if (cur < opt.n - 1) { show(cur + 1, 0, 1); return true; }
+    if (cur < opt.n - 1) { hist = []; show(cur + 1, 0, 1); return true; }
     return false;
   }
   function prev() {
     if (step > 0) { settle(); step--; refresh(null); if (opt.onchange) opt.onchange(cur, step, max); return true; }
-    if (cur > 0) { show(cur - 1, 'end', -1); return true; }
+    if (cur > 0) { hist = []; show(cur - 1, 'end', -1); return true; }
     return false;
   }
-  function go(i, s) {
+  function go(i, s, keep) {
     i = Math.max(0, Math.min(opt.n - 1, i | 0));
+    if (!keep && i !== cur) hist = [];
     if (i === cur) { if (s != null && s !== step) { settle(); var up = s > step; step = Math.max(0, Math.min(max, s)); refresh(up ? step : null); if (opt.onchange) opt.onchange(cur, step, max); } return; }
     show(i, s || 0, cur < 0 ? 0 : (i > cur ? 1 : -1));
   }
@@ -128,7 +132,7 @@ function PtPlayer(stage, opt) {
     else if (a.t === 'first') go(0);
     else if (a.t === 'last') go(opt.n - 1);
     else if (a.t === 'back') { if (hist.length) { var h = hist.pop(); show(h[0], h[1], -1); } }
-    else if (a.t === 'go') { var k = (opt.ids || []).indexOf(a.to); if (k > -1) { hist.push([cur, step]); go(k); } else if (opt.toast) opt.toast('연결된 장을 찾을 수 없습니다.'); }
+    else if (a.t === 'go') { var k = (opt.ids || []).indexOf(a.to); if (k > -1) { hist.push([cur, step]); go(k, 0, true); } else if (opt.toast) opt.toast('연결된 장을 찾을 수 없습니다.'); }
     else if (a.t === 'url') { if (/^https?:\/\//i.test(a.href)) window.open(a.href, '_blank', 'noopener'); }
     else if (a.t === 'toggle') {
       (a.ids || []).forEach(function (id) {

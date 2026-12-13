@@ -35,7 +35,13 @@ var Render = (function () {
     '.slide .img-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:32px;color:var(--muted);background:var(--soft);border:4px dashed var(--line)}',
     /* 편집할 때만 */
     '.slide.editing .tc.empty::before{content:attr(data-ph);color:var(--muted);opacity:.65;pointer-events:none}',
-    '.slide.editing .el-text.blank{outline:2px dashed var(--line);outline-offset:-2px}'
+    '.slide.editing .el-text.blank{outline:2px dashed var(--line);outline-offset:-2px}',
+    /* 처음에 숨긴 요소: 발표·미리보기에서는 감추고, 편집할 때는 흐리게 */
+    '.slide .el.hid{visibility:hidden}',
+    '.slide.editing .el.hid{visibility:visible;opacity:.4!important;outline:3px dashed var(--muted);outline-offset:4px}',
+    '.slide [data-click]{cursor:pointer}',
+    '.slide [data-click]:focus-visible{outline:6px solid var(--accent);outline-offset:6px}',
+    '.slide .fx-b{position:absolute;left:-14px;top:-14px;min-width:40px;height:40px;padding:0 10px;border-radius:20px;background:#16202a;color:#fff;font:700 24px/40px system-ui,sans-serif;text-align:center;pointer-events:none;z-index:5}'
   ].join('\n');
 
   function esc(s) {
@@ -103,9 +109,17 @@ var Render = (function () {
       (e.html || '') + '</div></div>';
   }
 
-  function elHTML(e, edit) {
+  function elTransform(e) {
+    var t = '';
+    if (e.t3d && (e.t3d.rx || e.t3d.ry)) t = 'perspective(' + (e.t3d.p || 1600) + 'px) rotateX(' + (e.t3d.rx || 0) + 'deg) rotateY(' + (e.t3d.ry || 0) + 'deg)';
+    if (e.rot) t += (t ? ' ' : '') + 'rotate(' + e.rot + 'deg)';
+    return t;
+  }
+  var ACT_LABEL = { go: '눌러서 다른 장으로', next: '눌러서 다음 장으로', prev: '눌러서 이전 장으로', first: '눌러서 처음으로', last: '눌러서 끝으로', back: '눌러서 돌아가기', url: '눌러서 웹 주소 열기', toggle: '눌러서 펼치기' };
+  function elHTML(e, edit, play) {
+    var tf = elTransform(e);
     var st = 'left:' + e.x + 'px;top:' + e.y + 'px;width:' + e.w + 'px;height:' + e.h + 'px' +
-      (e.rot ? ';transform:rotate(' + e.rot + 'deg)' : '') + (e.op != null && e.op < 1 ? ';opacity:' + e.op : '') +
+      (tf ? ';transform:' + tf : '') + (e.op != null && e.op < 1 ? ';opacity:' + e.op : '') +
       (e.shadow ? ';filter:drop-shadow(0 10px 18px rgba(0,0,0,.28))' : '');
     var inner = '', cls = 'el el-' + e.type;
     if (e.type === 'text') {
@@ -121,15 +135,27 @@ var Render = (function () {
       else if (edit) inner = '<div class="img-ph">그림 넣기<br>두 번 눌러 고르기</div>';
       else return '';
     }
-    return '<div class="' + cls + '" data-id="' + esc(e.id) + '" style="' + st + '">' + inner + '</div>';
+    var at = '';
+    if (e.anim) at += ' data-step="' + e.anim.step + '" data-anim="' + esc(JSON.stringify(e.anim)) + '"';
+    if (e.hide) { at += ' data-hide=""'; cls += ' hid'; }
+    if (e.act) {
+      at += ' data-click="' + esc(JSON.stringify(e.act)) + '"';
+      if (play) {
+        var lab = Model.plain(e.html || '') || e.alt || '';
+        at += ' tabindex="0" role="' + (e.act.t === 'url' ? 'link' : 'button') + '" aria-label="' + esc((lab ? lab.slice(0, 60) + ', ' : '') + ACT_LABEL[e.act.t]) + '"';
+      }
+    }
+    var badge = edit && (e.anim || e.act) ? '<span class="fx-b" aria-hidden="true">' + (e.anim ? e.anim.step : '') + (e.act ? (e.anim ? ' ' : '') + '↗' : '') + '</span>' : '';
+    return '<div class="' + cls + '" data-id="' + esc(e.id) + '"' + at + ' style="' + st + '">' + inner + badge + '</div>';
   }
 
   function slideHTML(s, theme, opts) {
-    var edit = !!(opts && opts.edit);
+    var edit = !!(opts && opts.edit), play = !!(opts && opts.play);
     var bg = (s.bg ? 'background-color:' + esc(Model.css(s.bg)) + ';' : '') + (s.bgImage ? 'background-image:url(' + esc(s.bgImage) + ');' : '');
     return '<div class="slide' + (edit ? ' editing' : '') + '" data-theme="' + esc(theme || 'light') + '"' + (bg ? ' style="' + bg + '"' : '') +
-      (opts && opts.label ? ' role="img" aria-label="' + esc(opts.label) + '"' : '') + '>' +
-      (s.els || []).map(function (e) { return elHTML(e, edit); }).join('') + '</div>';
+      (s.tr ? ' data-tr="' + esc(JSON.stringify(s.tr)) + '"' : '') +
+      (opts && opts.label ? (play ? ' role="group" aria-roledescription="슬라이드"' : ' role="img"') + ' aria-label="' + esc(opts.label) + '"' : '') + '>' +
+      (s.els || []).map(function (e) { return elHTML(e, edit, play); }).join('') + '</div>';
   }
 
   // 틀 크기에 맞춰 슬라이드 배율을 정한다
@@ -159,5 +185,5 @@ var Render = (function () {
     document.head.appendChild(st);
   }
 
-  return { THEMES: THEMES, FF: FF, CSS: CSS, esc: esc, slideHTML: slideHTML, elHTML: elHTML, shapeSVG: shapeSVG, textStyle: textStyle, isEmpty: isEmpty, fit: fit, injectCSS: injectCSS };
+  return { THEMES: THEMES, FF: FF, CSS: CSS, esc: esc, slideHTML: slideHTML, elHTML: elHTML, elTransform: elTransform, shapeSVG: shapeSVG, textStyle: textStyle, isEmpty: isEmpty, fit: fit, injectCSS: injectCSS };
 })();

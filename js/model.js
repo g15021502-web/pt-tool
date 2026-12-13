@@ -18,6 +18,16 @@ var Model = (function () {
   ];
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  // 슬라이드 넘김 효과(전환)와 요소 나타나기 효과
+  var TRANS = [
+    { id: 'none', name: '없음', d: 0 }, { id: 'fade', name: '서서히', d: 300 }, { id: 'push', name: '밀어내기', d: 350 },
+    { id: 'wipe', name: '닦아내기', d: 500 }, { id: 'zoom', name: '확대', d: 350 }, { id: 'cube', name: '입체 상자(3D)', d: 700 }, { id: 'flip', name: '뒤집기(3D)', d: 500 }
+  ];
+  var ANIMS = [
+    { id: 'fade', name: '서서히' }, { id: 'up', name: '아래에서 위로' }, { id: 'left', name: '왼쪽에서' }, { id: 'right', name: '오른쪽에서' },
+    { id: 'zoom', name: '커지며' }, { id: 'wipe', name: '닦아내기' }, { id: 'flip', name: '세우기(3D)' }
+  ];
+  function trDur(t) { for (var i = 0; i < TRANS.length; i++) if (TRANS[i].id === t) return TRANS[i].d; return 300; }
   function num(v, d, a, b) { v = +v; if (!isFinite(v)) v = d; return Math.max(a, Math.min(b, v)); }
 
   /* ---------- 색 ---------- */
@@ -203,6 +213,26 @@ var Model = (function () {
     } else return null;
     out.op = num(e.op, 1, 0, 1);
     out.shadow = !!e.shadow;
+    // 나타나기 효과: 몇 번째 클릭에 어떤 모양으로
+    if (e.anim && ANIMS.some(function (a) { return a.id === e.anim.t; })) {
+      out.anim = { t: e.anim.t, step: Math.round(num(e.anim.step, 1, 1, 50)), d: Math.round(num(e.anim.d, 300, 100, 3000)), delay: Math.round(num(e.anim.delay, 0, 0, 5000)) };
+    }
+    // 3D 기울기
+    if (e.t3d && (+e.t3d.rx || +e.t3d.ry)) {
+      out.t3d = { rx: num(e.t3d.rx, 0, -70, 70), ry: num(e.t3d.ry, 0, -70, 70), p: Math.round(num(e.t3d.p, 1600, 300, 6000)) };
+    }
+    // 누르면 하는 일
+    var a = e.act;
+    if (a && typeof a === 'object') {
+      if (a.t === 'go' && typeof a.to === 'string' && ID.test(a.to)) out.act = { t: 'go', to: a.to };
+      else if (['next', 'prev', 'first', 'last', 'back'].indexOf(a.t) > -1) out.act = { t: a.t };
+      else if (a.t === 'url' && typeof a.href === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(a.href) && a.href.length <= 500) out.act = { t: 'url', href: a.href };
+      else if (a.t === 'toggle' && Array.isArray(a.ids)) {
+        var ids = a.ids.filter(function (x) { return typeof x === 'string' && ID.test(x); }).slice(0, 30);
+        if (ids.length) out.act = { t: 'toggle', ids: ids };
+      }
+    }
+    if (e.hide) out.hide = true;
     return out;
   }
   function cleanSlide(s) {
@@ -219,9 +249,11 @@ var Model = (function () {
     }
     return { id: typeof s.id === 'string' && /^[a-z0-9]{4,40}$/.test(s.id) ? s.id : uid(),
       bg: okColor(s.bg) ? s.bg : '', bgImage: typeof s.bgImage === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(s.bgImage) ? s.bgImage : '',
-      notes: str(s.notes).slice(0, 20000), els: s.els.map(cleanEl).filter(Boolean) };
+      notes: str(s.notes).slice(0, 20000), els: s.els.map(cleanEl).filter(Boolean),
+      tr: s.tr && TRANS.some(function (t) { return t.id === s.tr.t; }) ? { t: s.tr.t, d: Math.round(num(s.tr.d, trDur(s.tr.t), 0, 3000)) } : undefined };
   }
   function str(v) { return typeof v === 'string' ? v : ''; }
+  var ID = /^[a-z0-9]{4,40}$/;
   // 저장된 발표가 1판이면 2판으로 바꾼다(바뀌었으면 true)
   function upgrade(deck) {
     if (deck.version === 2) return false;
@@ -245,7 +277,7 @@ var Model = (function () {
     return o;
   }
 
-  return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS,
+  return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS, TRANS: TRANS, ANIMS: ANIMS, trDur: trDur,
     uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
     textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, newSlide: newSlide, layout: layout,
     cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy };

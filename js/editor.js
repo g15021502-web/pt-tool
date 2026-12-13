@@ -557,8 +557,15 @@ var Editor = (function () {
       push(); deck.slides.splice(cur + 1, 0, Model.newSlide(Model.layout(lid))); cur++; sel = [];
       changed(true); redrawAll();
     }
+    // 새 id를 주고, 같이 복사한 요소끼리의 펼치기 연결을 새 id로 바꾼다
+    function reId(list) {
+      var map = {};
+      list.forEach(function (e) { var n = Model.uid(); map[e.id] = n; e.id = n; });
+      list.forEach(function (e) { if (e.act && e.act.t === 'toggle') e.act.ids = e.act.ids.map(function (x) { return map[x] || x; }); });
+      return list;
+    }
     function dupSlide() {
-      push(); var c = Model.copy(slide()); c.id = Model.uid(); c.els.forEach(function (e) { e.id = Model.uid(); });
+      push(); var c = Model.copy(slide()); c.id = Model.uid(); reId(c.els);
       deck.slides.splice(cur + 1, 0, c); cur++; sel = []; changed(true); redrawAll();
     }
     function delSlide() {
@@ -596,8 +603,8 @@ var Editor = (function () {
       if (!clip) return;
       clip.n++;
       push();
-      var ids = clip.els.map(function (src) {
-        var e = Model.copy(src); e.id = Model.uid(); e.x += 40 * clip.n; e.y += 40 * clip.n; els().push(e); return e.id;
+      var ids = reId(Model.copy(clip.els)).map(function (e) {
+        e.x += 40 * clip.n; e.y += 40 * clip.n; els().push(e); return e.id;
       });
       sel = ids; changed(); drawCanvas(); drawPanel(); syncToolbar();
     }
@@ -701,7 +708,7 @@ var Editor = (function () {
           else [0, 90, 180, 270, 360, -90].forEach(function (s) { if (Math.abs(a - s) < 3) a = s; });
           a = ((a % 360) + 360) % 360; if (a > 180) a -= 360;
           e.rot = Math.round(a * 10) / 10;
-          var n = node(e.id); if (n) n.style.transform = e.rot ? 'rotate(' + e.rot + 'deg)' : '';
+          var n = node(e.id); if (n) n.style.transform = Render.elTransform(e);
           drawOverlay();
         }, function () { changed(); drawPanel(); });
         return;
@@ -804,6 +811,12 @@ var Editor = (function () {
           '<div class="row wrap">' + sw('bg', s.bg || 'theme:bg', '배경색') +
           '<button class="btn ghost small" data-act="bgimg">' + (s.bgImage ? '배경 그림 바꾸기' : '배경 그림') + '</button>' +
           (s.bgImage ? '<button class="btn ghost small" data-act="bgimg-rm">배경 그림 빼기</button>' : '') + '</div></div>' +
+          '<div class="pgroup"><h3>넘김 효과</h3><label class="lbl">이 장으로 넘어올 때<select class="input" data-sel="tr">' +
+          Model.TRANS.map(function (t) { var v = s.tr ? s.tr.t : ''; return '<option value="' + t.id + '"' + (v === t.id ? ' selected' : '') + '>' + t.name + '</option>'; }).join('') +
+          '<option value=""' + (s.tr ? '' : ' selected') + '>기본(서서히)</option></select></label>' +
+          (s.tr && s.tr.t !== 'none' ? '<div class="grid2">' + numIn('trd', '길이', s.tr.d, 50, 'ms') + '</div>' : '') +
+          '<div class="row wrap"><button class="btn ghost small" data-act="trPrev"' + (cur === 0 ? ' disabled' : '') + '>미리 보기</button>' +
+          '<button class="btn ghost small" data-act="trAll">모든 장에 같게</button></div></div>' +
           '<div class="pgroup"><h3>발표 전체 색</h3>' + seg('theme', Render.THEMES.map(function (t) { return [t.id, t.name]; }), deck.theme) + '</div>' +
           '<div class="pgroup"><h3>슬라이드</h3><div class="row wrap">' +
           '<button class="btn ghost small" data-act="dupSlide">복제</button>' +
@@ -844,8 +857,58 @@ var Editor = (function () {
       }
       panel.innerHTML = out;
     }
+    var REDUCE = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var fx = PtPlayer(document.createElement('div'), { n: 0, reduce: REDUCE });
+    function maxStep() { return els().reduce(function (m, x) { return Math.max(m, x.anim ? x.anim.step : 0); }, 0); }
+    // 앞 장에서 이 장으로 넘어가는 모습을 캔버스 위에서 보여 준다
+    function previewTr() {
+      if (cur === 0) return;
+      var box = document.createElement('div');
+      box.className = 'tr-prev fit'; box.setAttribute('aria-hidden', 'true');
+      canvas.appendChild(box); Render.fit(box);
+      var pair = [deck.slides[cur - 1], deck.slides[cur]];
+      var pl = PtPlayer(box, { n: 2, reduce: REDUCE, html: function (i) { return Render.slideHTML(pair[i], deck.theme); } });
+      pl.go(0);
+      var tr = slide().tr, d = tr ? (tr.d != null ? tr.d : Model.trDur(tr.t)) : 300;
+      setTimeout(function () { pl.go(1); }, 250);
+      setTimeout(function () { box.remove(); }, 250 + d + 500);
+    }
+    function elName(x) {
+      var t = Model.plain(x.html || '').replace(/\s+/g, ' ').trim();
+      if (t) return t.length > 18 ? t.slice(0, 18) + '…' : t;
+      if (x.type === 'image') return x.alt ? x.alt.slice(0, 18) : '그림';
+      var k = Model.SHAPES.filter(function (q) { return q.id === x.kind; })[0];
+      return x.type === 'shape' ? (k ? k.name : '도형') : '글상자';
+    }
+    function fxPanel(list) {
+      var e = list[0], one = list.length === 1, a = e.anim;
+      var out = '<div class="pgroup"><h3>나타나기</h3><label class="lbl">효과<select class="input" data-sel="anim">' +
+        '<option value="">없음(처음부터 보임)</option>' +
+        Model.ANIMS.map(function (q) { return '<option value="' + q.id + '"' + (a && a.t === q.id ? ' selected' : '') + '>' + q.name + '</option>'; }).join('') + '</select></label>';
+      if (a) out += '<div class="grid3">' + numIn('astep', '클릭 순서', a.step, 1) + numIn('ad', '길이', a.d, 50, 'ms') + numIn('adelay', '지연', a.delay, 50, 'ms') + '</div>' +
+        '<p class="hint">같은 순서끼리는 한 번 누를 때 함께 나타납니다.</p><button class="btn ghost small" data-act="animPrev">미리 보기</button>';
+      out += '</div>';
+      if (!one) return out;
+      var t = e.t3d || { rx: 0, ry: 0, p: 1600 };
+      out += '<div class="pgroup"><h3>3D 기울기</h3><div class="grid3">' + numIn('rx', '앞뒤', t.rx, 5, '도') + numIn('ry', '좌우', t.ry, 5, '도') + numIn('pp', '원근', t.p, 100, 'px') + '</div>' +
+        '<p class="hint">0도면 평평합니다. 원근 값이 작을수록 깊이가 강해집니다.</p></div>';
+      var c = e.act || { t: '' };
+      var ACTS = [['', '아무것도 안 함'], ['next', '다음으로'], ['prev', '이전 장으로'], ['first', '처음 장으로'], ['last', '마지막 장으로'], ['go', '다른 장으로'], ['back', '이동하기 전 장으로 돌아가기'], ['url', '웹 주소 열기'], ['toggle', '다른 요소 보이기·감추기']];
+      out += '<div class="pgroup"><h3>발표 때 누르면</h3><select class="input" data-sel="act" aria-label="발표 때 누르면">' +
+        ACTS.map(function (o) { return '<option value="' + o[0] + '"' + (c.t === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
+      if (c.t === 'go') out += '<label class="lbl">갈 장<select class="input" data-sel="actTo">' + deck.slides.map(function (q, i) {
+        return '<option value="' + q.id + '"' + (c.to === q.id ? ' selected' : '') + '>' + (i + 1) + '. ' + esc((Model.slideTitle(q) || '제목 없음').slice(0, 24)) + '</option>'; }).join('') + '</select></label>';
+      if (c.t === 'url') out += '<label class="lbl">웹 주소(https://로 시작)<input class="input" data-t="href" inputmode="url" value="' + esc(c.href || '') + '" placeholder="https://"></label>';
+      if (c.t === 'toggle') {
+        var others = els().filter(function (x) { return x.id !== e.id; });
+        out += '<p class="sub-h">보이거나 감출 요소</p>' + (others.length ? others.map(function (x) {
+          return '<label class="chk"><input type="checkbox" data-tg="' + x.id + '"' + (c.ids.indexOf(x.id) > -1 ? ' checked' : '') + '> ' + esc(elName(x)) + (x.hide ? ' (처음에 숨김)' : '') + '</label>'; }).join('') : '<p class="hint">이 장에 다른 요소가 없습니다.</p>');
+      }
+      out += chk('hide', '발표 때 처음에는 숨기기', e.hide) + '</div>';
+      return out;
+    }
     function common(e) {
-      return '<div class="pgroup"><h3>효과</h3><label class="lbl">투명도 <input type="range" min="0" max="100" step="5" data-n="op" value="' + Math.round((1 - (e.op == null ? 1 : e.op)) * 100) + '"></label>' +
+      return fxPanel(selEls()) + '<div class="pgroup"><h3>효과</h3><label class="lbl">투명도 <input type="range" min="0" max="100" step="5" data-n="op" value="' + Math.round((1 - (e.op == null ? 1 : e.op)) * 100) + '"></label>' +
         chk('shadow', '그림자', e.shadow) + '</div>' +
         '<div class="pgroup"><h3>순서와 편집</h3><div class="row wrap">' +
         '<button class="btn ghost small" data-arr="front">맨 앞으로</button><button class="btn ghost small" data-arr="back">맨 뒤로</button>' +
@@ -869,6 +932,11 @@ var Editor = (function () {
       if (b.dataset.arr) return arrange(b.dataset.arr);
       switch (b.dataset.act) {
         case 'bgimg': return pickImage('bg');
+        case 'trPrev': return previewTr();
+        case 'trAll':
+          push(); var tr = slide().tr ? Model.copy(slide().tr) : undefined;
+          deck.slides.forEach(function (q) { q.tr = tr ? Model.copy(tr) : undefined; }); changed(true); h.toast('모든 장의 넘김 효과를 같게 했습니다'); return;
+        case 'animPrev': list.forEach(function (x) { var nd = node(x.id); if (nd && x.anim) fx.build(nd, x.anim); }); return;
         case 'bgimg-rm': push(); slide().bgImage = ''; changed(); drawCanvas(); drawPanel(); return;
         case 'dupSlide': return dupSlide();
         case 'delSlide': return delSlide();
@@ -884,7 +952,58 @@ var Editor = (function () {
       }
     });
     panel.addEventListener('change', function (ev) {
-      var t = ev.target, list = selEls(); if (!list.length) return;
+      var t = ev.target, list = selEls();
+      if (t.dataset.sel === 'tr') {
+        push(); var tv = t.value; slide().tr = tv ? { t: tv, d: Model.trDur(tv) } : undefined; changed(); drawCanvas(); drawPanel(); return;
+      }
+      if (t.dataset.n === 'trd') { var dv = parseFloat(t.value); if (!isFinite(dv) || !slide().tr) return; push(); slide().tr.d = Math.max(0, Math.min(3000, Math.round(dv))); changed(); return; }
+      if (!list.length) return;
+      if (t.dataset.sel === 'anim') {
+        var av = t.value, nextStep = maxStep() + 1;
+        setProp(list, function (x) { x.anim = av ? { t: av, step: x.anim ? x.anim.step : nextStep, d: x.anim ? x.anim.d : 300, delay: x.anim ? x.anim.delay : 0 } : undefined; if (!av) delete x.anim; });
+        drawPanel(); if (av) list.forEach(function (x) { var nd = node(x.id); if (nd) fx.build(nd, x.anim); }); return;
+      }
+      if (t.dataset.n === 'astep' || t.dataset.n === 'ad' || t.dataset.n === 'adelay') {
+        var nv = parseFloat(t.value); if (!isFinite(nv)) return;
+        return setProp(list.filter(function (x) { return x.anim; }), function (x) {
+          if (t.dataset.n === 'astep') x.anim.step = Math.max(1, Math.min(50, Math.round(nv)));
+          else if (t.dataset.n === 'ad') x.anim.d = Math.max(100, Math.min(3000, Math.round(nv)));
+          else x.anim.delay = Math.max(0, Math.min(5000, Math.round(nv)));
+        }, 'panel:' + t.dataset.n);
+      }
+      if (t.dataset.n === 'rx' || t.dataset.n === 'ry' || t.dataset.n === 'pp') {
+        var tv3 = parseFloat(t.value); if (!isFinite(tv3)) return;
+        setProp(list, function (x) {
+          var q = x.t3d || { rx: 0, ry: 0, p: 1600 };
+          if (t.dataset.n === 'pp') q.p = Math.max(300, Math.min(6000, Math.round(tv3))); else q[t.dataset.n] = Math.max(-70, Math.min(70, tv3));
+          if (q.rx || q.ry) x.t3d = q; else delete x.t3d;
+        }, 'panel:' + t.dataset.n);
+        return;
+      }
+      if (t.dataset.sel === 'act') {
+        var cv = t.value;
+        setProp(list, function (x) {
+          if (!cv) delete x.act;
+          else if (cv === 'go') x.act = { t: 'go', to: (deck.slides[cur + 1] || deck.slides[0]).id };
+          else if (cv === 'url') x.act = { t: 'url', href: '' };
+          else if (cv === 'toggle') x.act = { t: 'toggle', ids: [] };
+          else x.act = { t: cv };
+        });
+        drawPanel(); return;
+      }
+      if (t.dataset.sel === 'actTo') { var to = t.value; return setProp(list, function (x) { if (x.act) x.act.to = to; }); }
+      if (t.dataset.t === 'href') {
+        var hv = t.value.trim();
+        if (hv && !/^https?:\/\/[^\s"'<>]+$/i.test(hv)) { h.toast('http:// 또는 https://로 시작하는 주소를 넣어 주세요'); return; }
+        return setProp(list, function (x) { if (x.act) x.act.href = hv; });
+      }
+      if (t.dataset.tg) {
+        var tid = t.dataset.tg, on2 = t.checked;
+        setProp(list, function (x) { if (!x.act || x.act.t !== 'toggle') return; x.act.ids = x.act.ids.filter(function (q) { return q !== tid; }); if (on2) x.act.ids.push(tid); });
+        // 처음부터 보이는 요소를 고르면 "처음에 숨기기"를 함께 켠다
+        var tgt = byId(tid); if (on2 && tgt && !tgt.hide) { tgt.hide = true; redrawEl(tgt); drawPanel(); h.toast('고른 요소는 발표 때 처음에 숨겨집니다'); }
+        return;
+      }
       if (t.dataset.n) {
         var v = parseFloat(t.value); if (!isFinite(v)) return;
         var k = t.dataset.n;

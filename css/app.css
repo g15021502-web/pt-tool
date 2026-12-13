@@ -265,7 +265,7 @@ body[data-view=edit] { overflow: hidden; }
 body[data-view=present], body[data-view=presenter] { background: #000; overflow: hidden; }
 body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .show { position: fixed; inset: 0; background: #000; }
-.stage { position: absolute; inset: 0; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .progress { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--accent); transition: width 300ms var(--ease); }
 .slide.in-next { animation: inNext 320ms var(--ease-in); }
 .slide.in-prev { animation: inPrev 320ms var(--ease-in); }
@@ -297,7 +297,7 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .pr-head #pos { color: #9aa6b2; font-variant-numeric: tabular-nums; }
 .timer { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
 .clock { color: #9aa6b2; font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
-.pr-cur { grid-area: cur; position: relative; min-height: 0; }
+.pr-cur { grid-area: cur; position: relative; min-height: 0; overflow: hidden; }
 .pr-side { grid-area: side; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .pr-lbl { font-size: 14px; color: #9aa6b2; font-weight: 600; }
 .pr-next { position: relative; aspect-ratio: 16 / 9; flex: none; opacity: .9; }
@@ -412,3 +412,8 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   *, *::before, *::after { transition-duration: 1ms !important; }
   .slide.in-next, .slide.in-prev { animation: inFade 200ms linear; }
 }
+
+/* 효과 설정 */
+.panel .hint { font-size: 13px; color: var(--muted); margin: 6px 0 8px; line-height: 1.45; }
+.panel select.input { width: 100%; }
+.tr-prev { position: absolute; inset: 0; z-index: 30; background: #000; overflow: hidden; pointer-events: none; }

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 13. (6)';
+  var APP_VERSION = '2026. 12. 13. (7)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -117,22 +117,25 @@
   }
 
   function exportHTML(deck) {
-    var slides = deck.slides.map(function (s, i) {
-      return '<section class="fit" aria-label="' + (i + 1) + '번 슬라이드">' + Render.slideHTML(s, deck.theme) + '</section>';
-    }).join('\n');
+    var pages = deck.slides.map(function (s, i) {
+      var t = Model.slideTitle(s);
+      return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (t ? ': ' + t : '') });
+    });
+    var printPages = deck.slides.map(function (s) { return '<div class="pp">' + Render.slideHTML(s, deck.theme) + '</div>'; }).join('');
+    var data = JSON.stringify({ pages: pages, ids: deck.slides.map(function (s) { return s.id; }) }).replace(/</g, '\\u003c');
     var html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(deck.title) + '</title><style>' + Render.CSS +
-      'html,body{margin:0;height:100%;background:#000;overflow:hidden}section{position:fixed;inset:0;display:none}section.on{display:block}' +
+      'html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0;overflow:hidden;touch-action:pan-y;user-select:none}' +
       '.bar{position:fixed;left:0;bottom:0;height:6px;background:#f26a1b;transition:width .3s}' +
-      '.num{position:fixed;right:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}' +
-      '@media print{html,body{overflow:visible;background:#fff}section{position:relative;display:block;width:16in;height:9in;page-break-after:always;--s:.8!important;--ox:0px!important;--oy:0px!important}.bar,.num{display:none}@page{size:16in 9in;margin:0}}' +
-      '</style></head><body>' + slides + '<div class="bar"></div><div class="num"></div><script>' +
-      '(function(){var S=[].slice.call(document.querySelectorAll("section")),i=0,n=S.length;' +
-      'function sc(b){var w=innerWidth,h=innerHeight,s=Math.min(w/1920,h/1080);b.style.setProperty("--s",s);b.style.setProperty("--ox",(w-1920*s)/2+"px");b.style.setProperty("--oy",(h-1080*s)/2+"px")}' +
-      'function go(k){i=Math.max(0,Math.min(n-1,k));S.forEach(function(s,j){s.classList.toggle("on",j===i)});document.querySelector(".bar").style.width=((i+1)/n*100)+"%";document.querySelector(".num").textContent=(i+1)+" / "+n}' +
-      'S.forEach(sc);onresize=function(){S.forEach(sc)};' +
-      'onkeydown=function(e){if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();go(i+1)}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){go(i-1)}else if(e.key==="Home")go(0);else if(e.key==="End")go(n-1);else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
-      'var x0=null;onpointerdown=function(e){x0=e.clientX};onpointerup=function(e){if(x0==null)return;var d=e.clientX-x0;x0=null;if(Math.abs(d)>50)go(i+(d<0?1:-1));else go(i+(e.clientX>innerWidth/3?1:-1))};go(0)})();' +
+      '.num{position:fixed;right:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}#print{display:none}' +
+      '@media print{html,body{overflow:visible;background:#fff}#stage,.bar,.num{display:none}#print{display:block}.pp{position:relative;width:16in;height:9in;page-break-after:always;--s:.8;--ox:0px;--oy:0px;overflow:hidden}@page{size:16in 9in;margin:0}}' +
+      '</style></head><body><div id="stage" aria-live="polite"></div><div id="print">' + printPages + '</div><div class="bar"></div><div class="num"></div>' +
+      '<script>' + PtPlayer.toString() + '\n(function(){var D=' + data + ',n=D.pages.length,st=document.getElementById("stage");' +
+      'function sc(){var w=innerWidth,h=innerHeight,s=Math.min(w/1920,h/1080);st.style.setProperty("--s",s);st.style.setProperty("--ox",(w-1920*s)/2+"px");st.style.setProperty("--oy",(h-1080*s)/2+"px")}sc();onresize=sc;' +
+      'var P=PtPlayer(st,{n:n,ids:D.ids,reduce:matchMedia("(prefers-reduced-motion: reduce)").matches,html:function(i){return D.pages[i]},' +
+      'onchange:function(i){document.querySelector(".bar").style.width=((i+1)/n*100)+"%";document.querySelector(".num").textContent=(i+1)+" / "+n}});' +
+      'onkeydown=function(e){if(e.target.closest&&e.target.closest("[data-click]")&&(e.key==="Enter"||e.key===" "))return;if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();P.next()}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){P.prev()}else if(e.key==="Home")P.go(0);else if(e.key==="End")P.go(n-1);else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
+      'var x0=null;st.onpointerdown=function(e){x0=e.clientX};st.onpointerup=function(e){if(x0==null)return;var d=e.clientX-x0;x0=null;if(Math.abs(d)>50){d<0?P.next():P.prev();return}if(P.target(e))return;e.clientX>innerWidth/3?P.next():P.prev()};P.go(0)})();' +
       '<\/script></body></html>';
     download(safeName(deck.title) + '.html', html, 'text/html');
   }
@@ -575,7 +578,8 @@
       Model.upgrade(deck);
       var n = deck.slides.length, cur = clamp(+q.i || 0, 0, n - 1);
       var notesOn = false, hideT, started = Date.now(), paused = 0, pauseAt = 0, tick;
-      var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var osReduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      var reduce = osReduce || localStorage.getItem('pt-reduce') === '1';
       document.title = deck.title + (presenter ? ' 발표자 화면' : ' 발표');
 
       if (presenter) {
@@ -600,6 +604,7 @@
           '<button class="btn dark" id="prev" aria-label="이전 장">이전</button><span class="ctrl-n" id="pos"></span>' +
           '<button class="btn dark" id="nextb" aria-label="다음 장">다음</button><span class="grow"></span>' +
           '<button class="btn dark" id="tnotes" aria-pressed="false">메모</button>' +
+          '<button class="btn dark hide-s" id="tmotion" aria-pressed="' + reduce + '" title="M 키">움직임 줄이기</button>' +
           '<button class="btn dark hide-s" id="pv">발표자 화면</button>' +
           '<button class="btn dark" id="fs">전체 화면</button>' +
           '<button class="btn dark" id="exit">끝내기</button></div></div>';
@@ -607,29 +612,32 @@
       var stage = $('#stage');
       Render.fit(stage);
 
-      function draw(dir) {
-        var s = deck.slides[cur];
-        var st = Model.slideTitle(s);
-        stage.innerHTML = Render.slideHTML(s, deck.theme, { label: (cur + 1) + '번 슬라이드' + (st ? ': ' + st : '') });
-        var el = $('.slide', stage);
-        if (dir && !reduce) { el.classList.add(dir > 0 ? 'in-next' : 'in-prev'); }
-        else if (dir) el.classList.add('in-fade');
-        $('#pos').textContent = (cur + 1) + ' / ' + n;
-        var notes = $('#notes');
-        if (notes) notes.textContent = s.notes || (presenter ? '메모 없음' : '이 장에는 메모가 없습니다.');
-        if (presenter) {
-          var nx = deck.slides[cur + 1];
-          $('#next').innerHTML = nx ? Render.slideHTML(nx, deck.theme) : '<div class="pr-end">마지막 장입니다</div>';
-        } else {
-          $('#prog').style.width = ((cur + 1) / n * 100) + '%';
+      var ids = deck.slides.map(function (s) { return s.id; });
+      var popt, player = PtPlayer(stage, popt = {
+        n: n, ids: ids, reduce: reduce, toast: toast,
+        html: function (i) {
+          var s = deck.slides[i], st = Model.slideTitle(s);
+          return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (st ? ': ' + st : '') });
+        },
+        onchange: function (i, step, max) {
+          var moved = i !== lastI; lastI = i; cur = i;
+          var s = deck.slides[cur];
+          $('#pos').textContent = (cur + 1) + ' / ' + n + (max ? ' · ' + step + '/' + max : '');
+          var notes = $('#notes');
+          if (notes && moved) notes.textContent = s.notes || (presenter ? '메모 없음' : '이 장에는 메모가 없습니다.');
+          if (presenter) {
+            if (moved) { var nx = deck.slides[cur + 1]; $('#next').innerHTML = nx ? Render.slideHTML(nx, deck.theme) : '<div class="pr-end">마지막 장입니다</div>'; }
+          } else {
+            $('#prog').style.width = ((cur + 1) / n * 100) + '%';
+          }
+          history.replaceState(null, '', '#/' + (presenter ? 'presenter' : 'present') + '/' + deck.id + (cur ? '?i=' + cur : ''));
+          if (chan && !remote) chan.postMessage({ id: deck.id, i: cur, s: step });
         }
-        history.replaceState(null, '', '#/' + (presenter ? 'presenter' : 'present') + '/' + deck.id + (cur ? '?i=' + cur : ''));
-      }
-      function go(i, from) {
-        i = clamp(i, 0, n - 1); if (i === cur) return;
-        var dir = i > cur ? 1 : -1; cur = i; draw(dir);
-        if (chan && from !== 'remote') chan.postMessage({ id: deck.id, i: cur });
-      }
+      });
+      var remote = false, lastI = -1;
+      function go(i) { player.go(i); }
+      function next() { player.next(); }
+      function prev() { player.prev(); }
       function exit() {
         if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
         if (presenter) { window.close(); location.hash = '#/edit/' + deck.id + (cur ? '?i=' + cur : ''); }
@@ -639,6 +647,13 @@
         if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
         else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () { toast('이 기기는 전체 화면을 지원하지 않습니다. 홈 화면에 앱으로 추가하면 넓게 보입니다.'); });
         else toast('이 기기는 전체 화면을 지원하지 않습니다. 홈 화면에 앱으로 추가하면 넓게 보입니다.');
+      }
+      function toggleMotion() {
+        popt.reduce = !popt.reduce;
+        if (!osReduce) localStorage.setItem('pt-reduce', popt.reduce ? '1' : '0');
+        var b = $('#tmotion'); if (b) b.setAttribute('aria-pressed', String(popt.reduce));
+        toast(popt.reduce ? '움직임을 줄였습니다. 효과가 짧게 서서히 바뀝니다.' : (osReduce ? '기기 설정에서 움직임 줄이기가 켜져 있습니다.' : '효과를 원래대로 보여 줍니다.'));
+        if (osReduce) popt.reduce = true;
       }
       function toggleNotes() {
         notesOn = !notesOn; var el = $('#notes'); el.hidden = !notesOn;
@@ -655,13 +670,14 @@
         if (document.querySelector('dialog[open]')) return;
         var k = e.key;
         if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].indexOf(k) > -1) {
-          if ((k === ' ' || k === 'Enter') && e.target.closest && e.target.closest('button')) return;
-          e.preventDefault(); go(cur + 1);
-        } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].indexOf(k) > -1) { e.preventDefault(); go(cur - 1); }
+          if ((k === ' ' || k === 'Enter') && e.target.closest && e.target.closest('button,[data-click]')) return;
+          e.preventDefault(); next();
+        } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].indexOf(k) > -1) { e.preventDefault(); prev(); }
         else if (k === 'Home') go(0);
         else if (k === 'End') go(n - 1);
         else if (k === 'f' || k === 'F') toggleFS();
         else if ((k === 'n' || k === 'N') && !presenter) toggleNotes();
+        else if (k === 'm' || k === 'M') toggleMotion();
         else if ((k === 'p' || k === 'P') && !presenter) openPresenter();
         else if (k === 'Escape' && !document.fullscreenElement) exit();
         else if (/^[0-9]$/.test(k)) {
@@ -679,21 +695,23 @@
       stage.addEventListener('pointerup', function (e) {
         if (x0 === null) return;
         var dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
-        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { go(cur + (dx < 0 ? 1 : -1)); return; }
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { if (dx < 0) next(); else prev(); return; }
+        if (player.target(e)) return; // 누르면 하는 일이 있는 요소는 재생기가 처리
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !presenter) {
           var r = stage.getBoundingClientRect();
-          go(cur + (e.clientX - r.left > r.width / 3 ? 1 : -1));
+          if (e.clientX - r.left > r.width / 3) next(); else prev();
         }
       });
 
-      $('#prev').onclick = function () { go(cur - 1); };
-      $('#nextb').onclick = function () { go(cur + 1); };
+      $('#prev').onclick = prev;
+      $('#nextb').onclick = next;
       function openPresenter() {
         var w = window.open(location.pathname + location.search + '#/presenter/' + deck.id + (cur ? '?i=' + cur : ''), 'pt-presenter', 'width=1200,height=760');
         if (!w) toast('새 창이 막혔습니다. 브라우저에서 팝업을 허용해 주세요.');
       }
       if (!presenter) {
         $('#tnotes').onclick = toggleNotes;
+        $('#tmotion').onclick = toggleMotion;
         $('#fs').onclick = toggleFS;
         $('#exit').onclick = exit;
         $('#pv').onclick = openPresenter;
@@ -714,7 +732,7 @@
         $('#reset').onclick = function () { started = Date.now(); paused = 0; pauseAt = pauseAt ? started : 0; };
       }
 
-      function onMsg(ev) { var m = ev.data; if (m && m.id === deck.id && typeof m.i === 'number') go(m.i, 'remote'); }
+      function onMsg(ev) { var m = ev.data; if (m && m.id === deck.id && typeof m.i === 'number') { remote = true; try { player.go(m.i, m.s || 0); } finally { remote = false; } } }
       if (chan) chan.addEventListener('message', onMsg);
 
       teardown = function () {
@@ -723,7 +741,7 @@
         clearTimeout(hideT); clearInterval(tick);
         document.body.classList.remove('hide-cursor');
       };
-      draw(0);
+      player.go(cur, 0);
     });
   }
 

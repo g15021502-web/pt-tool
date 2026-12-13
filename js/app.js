@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 13. (5)';
+  var APP_VERSION = '2026. 12. 13. (6)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -32,8 +32,8 @@
   }
   function newDeck(title, slides) {
     var now = Date.now();
-    return { id: uid(), title: title || '제목 없는 발표', theme: 'light', createdAt: now, updatedAt: now,
-      slides: slides || [newSlide('cover', { title: title || '' })] };
+    return { id: uid(), version: 2, title: title || '제목 없는 발표', theme: 'light', createdAt: now, updatedAt: now,
+      slides: slides || [Model.newSlide(Model.layout('title', { title: title || '' }))] };
   }
 
   /* ---------- 알림·확인 ---------- */
@@ -161,16 +161,9 @@
 
   // 파일에서 읽은 발표를 앱 형식으로 정리한다. keepId면 id·날짜를 그대로 둔다(동기화용).
   function cleanDeck(d, keepId) {
-    var nd = newDeck(String(d.title || '가져온 발표'), d.slides.map(function (s) {
-      var x = newSlide(Render.LAYOUTS.some(function (l) { return l.id === s.layout; }) ? s.layout : 'text');
-      ['title', 'body', 'caption', 'number', 'label', 'label2', 'body2', 'notes', 'alt'].forEach(function (k) { if (typeof s[k] === 'string') x[k] = s[k]; });
-      if (keepId && typeof s.id === 'string') x.id = s.id;
-      if (typeof s.image === 'string' && /^data:image\//.test(s.image)) x.image = s.image;
-      if (s.fit === 'contain') x.fit = 'contain';
-      return x;
-    }));
+    var nd = newDeck(String(d.title || '가져온 발표').slice(0, 120), d.slides.map(Model.cleanSlide));
+    if (!nd.slides.length) nd.slides.push(Model.newSlide(Model.layout('title')));
     if (Render.THEMES.some(function (t) { return t.id === d.theme; })) nd.theme = d.theme;
-    if (!nd.slides.length) nd.slides.push(newSlide('cover'));
     if (keepId && /^[a-z0-9]{6,40}$/.test(d.id || '')) {
       nd.id = d.id;
       if (typeof d.createdAt === 'number') nd.createdAt = d.createdAt;
@@ -183,7 +176,7 @@
      저장소 폴더에 발표 하나당 파일 하나(제목__id.json). 같은 발표가 양쪽에서 바뀌었으면 나중에 고친 쪽을 남긴다. */
   var ghQueue = Promise.resolve(), ghLast = +localStorage.getItem('pt-gh-last') || 0;
   function plainDeck(d) {
-    return { app: 'pt-tool', version: 1, id: d.id, title: d.title, theme: d.theme, createdAt: d.createdAt, updatedAt: d.updatedAt, slides: d.slides };
+    return { app: 'pt-tool', version: 2, id: d.id, title: d.title, theme: d.theme, createdAt: d.createdAt, updatedAt: d.updatedAt, slides: d.slides };
   }
   function ghPath(d) { return GH.folder() + '/' + safeName(d.title).replace(/\s+/g, '_') + '__' + d.id + '.json'; }
   function ghId(name) { var m = /__([a-z0-9]{6,40})\.json$/i.exec(name); return m ? m[1] : null; }
@@ -342,12 +335,12 @@
 
   /* ---------- 처음 실행할 때 넣는 예시 ---------- */
   function sampleDeck() {
-    var d = sampleSlides(); d.sample = true; return d;
+    var d = sampleSlides(); d.version = 1; Model.upgrade(d); d.sample = true; return d;
   }
   function sampleSlides() {
     return newDeck('발표 도구 사용법', [
       newSlide('cover', { title: '발표 도구 사용법', body: '만들고, 고치고, 어느 기기에서나 바로 발표합니다', caption: '처음 열면 보이는 예시 발표입니다. 지워도 됩니다.' }),
-      newSlide('text', { title: '글자를 누르면 그 자리에서 고칩니다', body: '제목, 본문, 출처 칸을 눌러 바로 입력\n본문은 한 줄에 한 항목\n- Tab 키로 아래 단계, Shift+Tab으로 되돌리기\n오른쪽 칸에서 배치와 색을 바꿈', caption: '고친 내용은 이 기기에 저절로 저장됩니다.', notes: '발표 메모는 발표할 때 N 키나 발표자 화면에서 볼 수 있습니다.' }),
+      newSlide('text', { title: '글자를 두 번 누르면 그 자리에서 고칩니다', body: '글상자·도형·그림은 끌어서 옮기고, 모서리 점으로 크기 조절\n위쪽 도구 줄에서 글자 크기·굵게·색·정렬·글머리 기호\n- 오른쪽 서식 칸에서 위치·크기·채우기·윤곽선·투명도\n- 방향키로 조금씩 옮기기, Ctrl+Z로 되돌리기\n도형·그림·텍스트 상자는 위쪽 도구 줄에서 넣기', caption: '고친 내용은 이 기기에 저절로 저장됩니다.', notes: '발표 메모는 슬라이드 아래 칸에 씁니다. 발표할 때 N 키나 발표자 화면에서 볼 수 있습니다.' }),
       newSlide('number', { number: '3초', title: '한 장을 보고 요점이 3초 안에 보이면 잘 만든 장입니다', caption: '팀 디자인 규칙(design-standards) 기준' }),
       newSlide('compare', { title: '컴퓨터와 휴대폰에서 넘기는 방법', label: '컴퓨터', body: '→, Space: 다음 장\n←: 이전 장\nF: 전체 화면, N: 발표 메모\nEsc: 발표 끝내기', label2: '휴대폰·태블릿', body2: '왼쪽으로 밀기: 다음 장\n오른쪽으로 밀기: 이전 장\n화면 오른쪽 누르기: 다음 장\n가로로 돌려서 크게 보기' }),
       newSlide('section', { title: '다 만들었으면 오른쪽 위 발표 버튼', caption: '발표자 화면을 열면 다음 장, 메모, 경과 시간을 같이 봅니다' })
@@ -400,7 +393,11 @@
     $('#sort').value = sortKey;
 
     function load() {
-      return Store.all().then(function (d) { decks = d || []; draw(); });
+      return Store.all().then(function (d) {
+        decks = d || [];
+        decks.forEach(function (x) { if (Model.upgrade(x)) Store.put(x); });
+        draw();
+      });
     }
     function draw() {
       var q = $('#q').value.trim().toLowerCase();
@@ -419,7 +416,7 @@
       if (!list.length) { dl.innerHTML = '<li class="empty"><p>"' + esc(q) + '"이 들어간 제목이 없습니다.</p></li>'; return; }
       dl.innerHTML = list.map(function (d) {
         return '<li class="deck-row" data-id="' + d.id + '">' +
-          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + Render.slideHTML(d.slides[0] || newSlide('cover'), d.theme) + '</a>' +
+          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + Render.slideHTML(d.slides[0] || Model.newSlide(), d.theme) + '</a>' +
           '<div class="deck-meta"><a class="deck-title" href="#/edit/' + d.id + '">' + esc(d.title) + '</a>' +
           '<span class="deck-sub">' + d.slides.length + '장, ' + fmtDate(d.updatedAt) + ' 고침</span></div>' +
           '<div class="deck-act"><a class="btn ghost" href="#/edit/' + d.id + '">편집</a>' +
@@ -446,7 +443,7 @@
         } },
         { label: '복제', run: function () {
           var c = JSON.parse(JSON.stringify(d)); c.id = uid(); c.title = d.title + ' 사본'; c.createdAt = c.updatedAt = Date.now();
-          c.slides.forEach(function (s) { s.id = uid(); }); delete c.gh;
+          c.slides.forEach(function (s) { s.id = uid(); }); delete c.gh; delete c.sample;
           Store.put(c).then(load).then(function () { toast('복제했습니다'); });
         } },
         '-',
@@ -554,317 +551,18 @@
   function viewEdit(id, q) {
     Store.get(id).then(function (deck) {
       if (!deck) return notFound();
-      var cur = clamp(+q.i || 0, 0, deck.slides.length - 1);
-      var dragFrom = null;
-      document.title = deck.title + ' 편집 · 발표 도구';
-
-      app.innerHTML =
-        '<header class="bar edit-bar">' +
-        '<a class="btn ghost" href="#/" aria-label="목록으로">' + back() + '<span class="hide-s">목록</span></a>' +
-        '<input class="title-input" id="dtitle" value="' + esc(deck.title) + '" aria-label="발표 제목" maxlength="120">' +
-        '<span class="save" id="save" aria-live="polite">저장됨</span><div class="grow"></div>' +
-        '<button class="btn ghost" id="exp" aria-haspopup="menu">내보내기</button>' +
-        '<button class="btn accent" id="play">발표</button></header>' +
-        '<div class="editor">' +
-        '<nav class="thumbs" id="thumbs" aria-label="슬라이드 목록"></nav>' +
-        '<section class="work"><div class="canvas fit" id="canvas"></div>' +
-        '<div class="work-foot"><span id="pos"></span><span class="hint hide-s">글자를 눌러 고치기. 본문에서 Tab은 아래 단계</span></div></section>' +
-        '<aside class="panel" id="panel" aria-label="슬라이드 설정"></aside></div>' +
-        '<input type="file" id="imgfile" accept="image/*" hidden>';
-
-      var canvas = $('#canvas'), thumbs = $('#thumbs'), panel = $('#panel'), saveEl = $('#save');
-      Render.fit(canvas);
-
-      var save = debounce(function () {
-        deck.updatedAt = Date.now();
-        // 그사이 동기화로 바뀐 GitHub 정보는 살려 둔다
-        lastSave = Store.get(deck.id).then(function (old) {
-          if (old && old.gh && (!deck.gh || old.gh.at >= deck.gh.at)) deck.gh = old.gh;
-          return Store.put(deck);
-        }).then(function () { saveEl.textContent = '저장됨'; saveEl.classList.remove('dirty'); })
-          .catch(function () { saveEl.textContent = '저장 실패'; toast('저장하지 못했습니다. 기기 저장 공간을 확인해 주세요.'); });
-      }, 500);
-      var touched = false, pending = !deck.gh || deck.updatedAt > deck.gh.at, lastSave = Promise.resolve();
-      // GitHub에 올리기: 손을 멈추고 15초 뒤, 다른 앱으로 넘어갈 때, 편집을 마칠 때
-      function upload(quiet) {
-        if (!GH.ready() || !pending || navigator.onLine === false) return;
-        pending = false;
-        var id = deck.id;
-        return lastSave.catch(function () {}).then(function () { return ghSync(id); }).then(function () {
-          return Store.get(id).then(function (d) { if (d && d.gh && (!deck.gh || d.gh.at >= deck.gh.at)) deck.gh = d.gh; });
-        }).catch(function (e) { pending = true; if (!quiet) toast('GitHub에 올리지 못했습니다: ' + e.message); });
-      }
-      var autoUp = debounce(function () { upload(true); }, 15000);
-      function changed() { touched = true; pending = true; autoUp(); saveEl.textContent = '저장 중'; saveEl.classList.add('dirty'); save(); }
-      var refreshThumb = debounce(function () { drawThumb(cur); }, 250);
-
-      function slide() { return deck.slides[cur]; }
-
-      function drawThumbs() {
-        thumbs.innerHTML = deck.slides.map(function (s, i) {
-          return '<div class="thumb-item' + (i === cur ? ' on' : '') + '" data-i="' + i + '" draggable="true">' +
-            '<span class="thumb-n">' + (i + 1) + '</span>' +
-            '<button class="thumb fit" data-i="' + i + '" aria-label="' + (i + 1) + '번 슬라이드' + (s.title ? ': ' + esc(s.title) : '') + '"' + (i === cur ? ' aria-current="true"' : '') + '>' + Render.slideHTML(s, deck.theme) + '</button></div>';
-        }).join('') + '<button class="btn ghost add-slide" id="add">슬라이드 추가</button>';
-        $$('.thumb.fit', thumbs).forEach(Render.fit);
-        $('#add').onclick = function (e) { addMenu(e.currentTarget); };
-        var on = $('.thumb-item.on', thumbs);
-        if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
-      function drawThumb(i) {
-        var b = $('.thumb[data-i="' + i + '"]', thumbs);
-        if (b) b.innerHTML = Render.slideHTML(deck.slides[i], deck.theme);
-      }
-
-      function drawCanvas() {
-        canvas.innerHTML = Render.slideHTML(slide(), deck.theme, { edit: true });
-        $('#pos').textContent = (cur + 1) + ' / ' + deck.slides.length;
-        history.replaceState(null, '', '#/edit/' + deck.id + (cur ? '?i=' + cur : ''));
-      }
-
-      function drawPanel() {
-        var s = slide(), hasImg = s.layout === 'image' || s.layout === 'full';
-        panel.innerHTML =
-          '<div class="pgroup"><h3>배치</h3><div class="layouts" role="radiogroup" aria-label="배치">' +
-          Render.LAYOUTS.map(function (l) {
-            return '<button role="radio" aria-checked="' + (s.layout === l.id) + '" data-layout="' + l.id + '" class="lay">' + layoutIcon(l.id) + '<span>' + l.name + '</span></button>';
-          }).join('') + '</div></div>' +
-          (hasImg ? '<div class="pgroup"><h3>그림</h3><div class="row">' +
-            '<button class="btn ghost" data-act="pick-image">' + (s.image ? '그림 바꾸기' : '그림 넣기') + '</button>' +
-            (s.image ? '<button class="btn ghost" data-act="rm-image">빼기</button>' : '') + '</div>' +
-            (s.image ? '<div class="seg" role="radiogroup" aria-label="그림 맞춤"><button role="radio" aria-checked="' + (s.fit !== 'contain') + '" data-fit="cover">꽉 채우기</button><button role="radio" aria-checked="' + (s.fit === 'contain') + '" data-fit="contain">전체 보이기</button></div>' +
-              '<label class="lbl">그림 설명(화면 읽기용)<input class="input" id="alt" value="' + esc(s.alt || '') + '"></label>' : '') + '</div>' : '') +
-          '<div class="pgroup"><h3>색</h3><div class="seg" role="radiogroup" aria-label="발표 전체 색">' +
-          Render.THEMES.map(function (t) { return '<button role="radio" aria-checked="' + (deck.theme === t.id) + '" data-theme="' + t.id + '">' + t.name + '</button>'; }).join('') +
-          '</div><p class="note">발표 전체에 같이 적용됩니다.</p></div>' +
-          '<div class="pgroup"><h3><label for="notes">발표 메모</label></h3><textarea class="input notes" id="notes" rows="5" placeholder="발표할 때 나만 보는 메모">' + esc(s.notes || '') + '</textarea></div>' +
-          '<div class="pgroup"><h3>이 슬라이드</h3><div class="row wrap">' +
-          '<button class="btn ghost" data-act="up"' + (cur === 0 ? ' disabled' : '') + '>앞으로</button>' +
-          '<button class="btn ghost" data-act="down"' + (cur === deck.slides.length - 1 ? ' disabled' : '') + '>뒤로</button>' +
-          '<button class="btn ghost" data-act="dup">복제</button>' +
-          '<button class="btn danger-ghost" data-act="del">삭제</button></div></div>';
-      }
-
-      function select(i, focusThumb) {
-        save.flush && saveEl.classList.contains('dirty') && save.flush();
-        cur = clamp(i, 0, deck.slides.length - 1);
-        $$('.thumb-item', thumbs).forEach(function (el) {
-          var on = +el.dataset.i === cur; el.classList.toggle('on', on);
-          var b = $('.thumb', el); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
-          if (on) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        });
-        drawCanvas(); drawPanel();
-        if (focusThumb) { var b = $('.thumb[data-i="' + cur + '"]', thumbs); if (b) b.focus(); }
-      }
-      function redrawAll() { drawThumbs(); drawCanvas(); drawPanel(); }
-
-      function addSlide(layout) {
-
-        var s = newSlide(layout);
-        deck.slides.splice(cur + 1, 0, s);
-        cur++; changed(); redrawAll();
-        var t = $('[data-field="title"]', canvas) || $('[data-field]', canvas);
-        if (t) t.focus();
-      }
-      function addMenu(anchor) {
-        menu(anchor, Render.LAYOUTS.map(function (l) { return { label: l.name, run: function () { addSlide(l.id); } }; }));
-      }
-      function move(d) {
-        var j = cur + d; if (j < 0 || j >= deck.slides.length) return;
-        var s = deck.slides.splice(cur, 1)[0]; deck.slides.splice(j, 0, s); cur = j; changed(); redrawAll();
-      }
-      function dup() {
-        var c = JSON.parse(JSON.stringify(slide())); c.id = uid();
-        deck.slides.splice(cur + 1, 0, c); cur++; changed(); redrawAll();
-      }
-      function del() {
-        if (deck.slides.length === 1) { toast('슬라이드가 하나뿐이라 지울 수 없습니다'); return; }
-        var at = cur, s = deck.slides.splice(cur, 1)[0];
-        cur = clamp(cur, 0, deck.slides.length - 1); changed(); redrawAll();
-        toast((at + 1) + '번 슬라이드를 지웠습니다', { label: '되돌리기', run: function () {
-          deck.slides.splice(at, 0, s); cur = at; changed(); redrawAll();
-        } });
-      }
-      function setImage(file) {
-        loadImage(file).then(function (url) {
-          var s = slide();
-          if (s.layout !== 'image' && s.layout !== 'full') s.layout = 'image';
-          s.image = url; changed(); drawCanvas(); drawPanel(); refreshThumb();
-        }).catch(function (e) { toast(e.message); });
-      }
-
-      // 캔버스에서 글자 고치기
-      canvas.addEventListener('input', function (e) {
-        var f = e.target.closest('[data-field]'); if (!f) return;
-        var v = f.dataset.list ? Render.readList(f) : f.innerText.replace(/\n$/, '');
-        slide()[f.dataset.field] = v;
-        f.classList.toggle('is-empty', !v.trim());
-        changed(); refreshThumb();
-      });
-      canvas.addEventListener('paste', function (e) {
-        var f = e.target.closest('[data-field]'); if (!f) return;
-        var img = e.clipboardData && Array.prototype.filter.call(e.clipboardData.files || [], function (x) { return /^image\//.test(x.type); })[0];
-        if (img) { e.preventDefault(); setImage(img); return; }
-        if (f.dataset.list || !Render.PLAIN) {
-          e.preventDefault();
-          var t = (e.clipboardData || window.clipboardData).getData('text/plain');
-          document.execCommand('insertText', false, f.dataset.list ? t : t);
-        }
-      });
-      canvas.addEventListener('keydown', function (e) {
-        var f = e.target.closest('[data-field]'); if (!f) return;
-        if (e.key === 'Escape') { f.blur(); return; }
-        if (f.dataset.list && e.key === 'Tab') {
-          var sel = window.getSelection(), n = sel.anchorNode;
-          var li = n && (n.nodeType === 1 ? n : n.parentNode).closest('li');
-          if (li && f.contains(li)) {
-            e.preventDefault();
-            li.classList.toggle('sub', !e.shiftKey);
-            slide()[f.dataset.field] = Render.readList(f); changed(); refreshThumb();
-          }
-        }
-        if (!f.dataset.list && e.key === 'Enter' && f.dataset.field !== 'title' && f.dataset.field !== 'body' && !e.shiftKey) {
-          e.preventDefault(); f.blur();
-        }
-      });
-      canvas.addEventListener('click', function (e) {
-        if (e.target.closest('[data-act="pick-image"]')) $('#imgfile').click();
-      });
-      canvas.addEventListener('keydown', function (e) {
-        if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act="pick-image"]')) { e.preventDefault(); $('#imgfile').click(); }
-      });
-      canvas.addEventListener('dragover', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') > -1) { e.preventDefault(); canvas.classList.add('drop'); } });
-      canvas.addEventListener('dragleave', function () { canvas.classList.remove('drop'); });
-      canvas.addEventListener('drop', function (e) {
-        canvas.classList.remove('drop');
-        var f = e.dataTransfer && e.dataTransfer.files[0];
-        if (f) { e.preventDefault(); setImage(f); }
-      });
-      $('#imgfile').onchange = function () { var f = this.files[0]; this.value = ''; if (f) setImage(f); };
-
-      // 슬라이드 목록: 누르기, 끌어 옮기기
-      thumbs.addEventListener('click', function (e) {
-        var b = e.target.closest('.thumb'); if (b) select(+b.dataset.i);
-      });
-      thumbs.addEventListener('dragstart', function (e) {
-        var it = e.target.closest('.thumb-item'); if (!it) return;
-        dragFrom = +it.dataset.i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom));
-      });
-      thumbs.addEventListener('dragover', function (e) {
-        if (dragFrom === null) return;
-        var it = e.target.closest('.thumb-item'); if (!it) return;
-        e.preventDefault();
-        $$('.thumb-item', thumbs).forEach(function (x) { x.classList.remove('drop-before', 'drop-after'); });
-        var r = it.getBoundingClientRect();
-        var horiz = getComputedStyle(thumbs).flexDirection === 'row';
-        var after = horiz ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
-        it.classList.add(after ? 'drop-after' : 'drop-before');
-      });
-      thumbs.addEventListener('drop', function (e) {
-        var it = e.target.closest('.thumb-item'); if (dragFrom === null || !it) return;
-        e.preventDefault();
-        var to = +it.dataset.i + (it.classList.contains('drop-after') ? 1 : 0);
-        var s = deck.slides.splice(dragFrom, 1)[0];
-        if (to > dragFrom) to--;
-        deck.slides.splice(to, 0, s); cur = to; dragFrom = null; changed(); redrawAll();
-      });
-      thumbs.addEventListener('dragend', function () {
-        dragFrom = null; $$('.thumb-item', thumbs).forEach(function (x) { x.classList.remove('drop-before', 'drop-after'); });
-      });
-      thumbs.addEventListener('keydown', function (e) {
-        if (!e.target.closest('.thumb')) return;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); select(cur + 1, true); }
-        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); select(cur - 1, true); }
-        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); var b = $('.thumb[data-i="' + cur + '"]', thumbs); if (b) b.focus(); }
-      });
-
-      // 오른쪽 설정 칸
-      panel.addEventListener('click', function (e) {
-        var b = e.target.closest('button'); if (!b) return;
-        var s = slide();
-        if (b.dataset.layout) { s.layout = b.dataset.layout; changed(); drawCanvas(); drawPanel(); drawThumb(cur); return; }
-        if (b.dataset.theme) { deck.theme = b.dataset.theme; changed(); redrawAll(); return; }
-        if (b.dataset.fit) { s.fit = b.dataset.fit; changed(); drawCanvas(); drawPanel(); drawThumb(cur); return; }
-        switch (b.dataset.act) {
-          case 'pick-image': $('#imgfile').click(); break;
-          case 'rm-image': s.image = ''; changed(); drawCanvas(); drawPanel(); drawThumb(cur); break;
-          case 'up': move(-1); break;
-          case 'down': move(1); break;
-          case 'dup': dup(); break;
-          case 'del': del(); break;
-        }
-      });
-      panel.addEventListener('input', function (e) {
-        if (e.target.id === 'notes') { slide().notes = e.target.value; changed(); }
-        if (e.target.id === 'alt') { slide().alt = e.target.value; changed(); }
-      });
-
-      $('#dtitle').addEventListener('input', function () {
-        deck.title = this.value.trim() || '제목 없는 발표'; document.title = deck.title + ' 편집 · 발표 도구'; changed();
-      });
-      $('#dtitle').addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
-      $('#play').onclick = function () { save.flush(); goPresent(deck.id, cur); };
-      $('#exp').onclick = function () {
-        save.flush();
-        menu(this, [
-          { label: 'HTML 파일로 내보내기', run: function () { exportHTML(deck); } },
-          { label: 'PDF로 저장(인쇄)', run: function () { printDeck(deck); } },
-          { label: '백업 파일(.json)로 내보내기', run: function () { exportJSON([deck], safeName(deck.title) + '.json'); } }
-        ].concat(GH.ready() ? ['-', { label: 'GitHub에 지금 저장', run: function () {
-          save.flush();
-          toast('GitHub에 올리는 중');
-          ghSync(deck.id).then(function (r) { Store.get(deck.id).then(function (d) { if (d && d.gh) deck.gh = d.gh; }); toast(r.down ? '다른 기기에서 고친 내용이 더 새것이라 그것을 받아 왔습니다. 다시 열어 주세요.' : 'GitHub에 저장했습니다'); })
-            .catch(function (e) { toast(e.message); });
-        } }] : []));
-      };
-
-      function onKey(e) {
-        var inField = e.target.closest && e.target.closest('[contenteditable], input, textarea, select');
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save.flush(); toast('저장했습니다'); return; }
-        if (inField || document.querySelector('dialog[open]')) return;
-        if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) { e.preventDefault(); save.flush(); goPresent(deck.id, cur); }
-        if (e.target === document.body && (e.key === 'PageDown')) { e.preventDefault(); select(cur + 1); }
-        if (e.target === document.body && (e.key === 'PageUp')) { e.preventDefault(); select(cur - 1); }
-      }
-      document.addEventListener('keydown', onKey);
-      function onHide(event) {
-        if (saveEl.classList.contains('dirty')) save.flush();
-        if (document.visibilityState === 'hidden' || event.type === 'pagehide') { autoUp.cancel(); upload(true); }
-      }
-      document.addEventListener('visibilitychange', onHide);
-      window.addEventListener('pagehide', onHide);
-      teardown = function () {
-        if (saveEl.classList.contains('dirty')) save.flush();
-        refreshThumb.cancel();
-        // 편집을 마치고 나가면 GitHub에도 올려 둔다(설정했을 때만)
-        autoUp.cancel();
-        if (!deck.gh || deck.updatedAt > deck.gh.at) pending = true;
-        upload(false);
-        document.removeEventListener('keydown', onKey);
-        document.removeEventListener('visibilitychange', onHide);
-        window.removeEventListener('pagehide', onHide);
-      };
-
-      redrawAll();
+      var converted = Model.upgrade(deck);
+      if (converted) Store.put(deck);
+      Editor.open({ deck: deck, q: q, converted: converted, h: {
+        app: app, $: $, $$: $$, esc: esc, clamp: clamp, debounce: debounce, toast: toast, menu: menu, ask: ask, back: back,
+        Store: Store, GH: GH, ghSync: ghSync, loadImage: loadImage, goPresent: goPresent,
+        exportHTML: exportHTML, printDeck: printDeck, exportJSON: exportJSON, safeName: safeName,
+        setTeardown: function (f) { teardown = f; }
+      } });
     });
   }
 
   function back() { return '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>'; }
-
-  // 배치 고르기 버튼의 작은 그림
-  function layoutIcon(id) {
-    var r = function (x, y, w, h, c) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" class="' + (c || '') + '"/>'; };
-    var g = {
-      cover: r(5, 6, 6, 1.5, 'a') + r(5, 18, 30, 4) + r(5, 24, 20, 2, 'm'),
-      section: r(0, 0, 3, 36, 'p') + r(8, 15, 26, 4) + r(8, 21, 16, 2, 'm'),
-      text: r(5, 5, 28, 3.5) + r(5, 13, 2, 1.5, 'p') + r(9, 12.5, 22, 2.5, 'm') + r(5, 18, 2, 1.5, 'p') + r(9, 17.5, 18, 2.5, 'm') + r(5, 23, 2, 1.5, 'p') + r(9, 22.5, 20, 2.5, 'm'),
-      number: r(5, 6, 16, 12, 'a') + r(5, 22, 26, 3.5) + r(5, 28, 14, 2, 'm'),
-      image: r(0, 0, 32, 36, 'm2') + r(37, 6, 22, 3.5) + r(37, 13, 18, 2.5, 'm') + r(37, 18, 20, 2.5, 'm'),
-      full: r(0, 0, 64, 27, 'm2') + r(5, 29.5, 26, 3),
-      compare: r(5, 5, 28, 3.5) + r(5, 12, 25, 1.2) + r(34, 12, 25, 1.2, 'p') + r(5, 16, 20, 2.5, 'm') + r(34, 16, 18, 2.5, 'm') + r(5, 21, 16, 2.5, 'm') + r(34, 21, 20, 2.5, 'm')
-    };
-    return '<svg viewBox="0 0 64 36" aria-hidden="true" class="lay-ico">' + g[id] + '</svg>';
-  }
 
   function notFound() {
     app.innerHTML = '<main class="list-main"><div class="empty"><p>이 발표를 찾을 수 없습니다. 지워졌거나 다른 기기에 저장된 발표입니다.</p><a class="btn primary" href="#/">목록으로</a></div></main>';
@@ -874,6 +572,7 @@
   function viewPresent(id, q, presenter) {
     Store.get(id).then(function (deck) {
       if (!deck) return notFound();
+      Model.upgrade(deck);
       var n = deck.slides.length, cur = clamp(+q.i || 0, 0, n - 1);
       var notesOn = false, hideT, started = Date.now(), paused = 0, pauseAt = 0, tick;
       var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -910,7 +609,8 @@
 
       function draw(dir) {
         var s = deck.slides[cur];
-        stage.innerHTML = Render.slideHTML(s, deck.theme, { label: (cur + 1) + '번 슬라이드' + (s.title ? ': ' + s.title : '') });
+        var st = Model.slideTitle(s);
+        stage.innerHTML = Render.slideHTML(s, deck.theme, { label: (cur + 1) + '번 슬라이드' + (st ? ': ' + st : '') });
         var el = $('.slide', stage);
         if (dir && !reduce) { el.classList.add(dir > 0 ? 'in-next' : 'in-prev'); }
         else if (dir) el.classList.add('in-fade');

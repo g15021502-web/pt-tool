@@ -1,10 +1,10 @@
 /* 오프라인 동작과 업데이트.
    앱 파일은 인터넷이 되면 항상 새로 받고(받은 것을 저장), 안 되면 저장해 둔 것을 쓴다.
    글꼴·아이콘처럼 큰 파일은 저장해 둔 것을 먼저 쓴다. 파일을 고치면 VERSION을 올린다. */
-var VERSION = 'pt-tool-v5';
+var VERSION = 'pt-tool-v6';
 var FILES = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/app.css', 'js/render.js', 'js/store.js', 'js/github.js', 'js/app.js',
+  'css/app.css', 'js/model.js', 'js/render.js', 'js/editor.js', 'js/store.js', 'js/github.js', 'js/app.js',
   'fonts/PretendardVariable.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];

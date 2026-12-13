@@ -383,7 +383,7 @@
   function viewList() {
     document.title = '발표 도구';
     app.innerHTML =
-      '<header class="bar"><h1 class="brand">발표 도구</h1><div class="grow"></div>' +
+      '<header class="bar list-bar"><h1 class="brand">발표 도구</h1><div class="grow"></div>' +
       '<button class="btn ghost" id="sync" hidden>동기화</button>' +
       '<button class="btn ghost" id="more" aria-haspopup="menu">백업·가져오기</button>' +
       '<button class="btn primary" id="new">새 발표</button></header>' +

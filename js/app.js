@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
+  var APP_VERSION = '2026. 12. 13. (5)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -390,7 +391,8 @@
       '<main class="list-main" id="main">' +
       '<div class="list-tools"><input type="search" class="input" id="q" placeholder="제목으로 찾기" aria-label="제목으로 찾기">' +
       '<select class="input" id="sort" aria-label="정렬"><option value="updated">최근 고친 순</option><option value="created">만든 순</option><option value="title">제목 순</option></select></div>' +
-      '<p class="count"><span id="count" aria-live="polite"></span><span class="ghstat" id="ghstat" aria-live="polite"></span></p><ul class="deck-list" id="dl"></ul></main>' +
+      '<p class="count"><span id="count" aria-live="polite"></span><span class="ghstat" id="ghstat" aria-live="polite"></span></p><ul class="deck-list" id="dl"></ul>' +
+      '<p class="appver">앱 버전 ' + APP_VERSION + '</p></main>' +
       '<input type="file" id="imp" accept=".json,application/json" hidden>';
 
     var decks = [];
@@ -1027,16 +1029,17 @@
 
   /* ---------- 앱 설치·오프라인 ---------- */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    // 새 버전이 자리 잡으면 바로 바꾼다. 편집 중이면 저장이 끝나도록 알림으로 묻는다.
+    var hadController = !!navigator.serviceWorker.controller, reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController || reloaded) return;
+      if (document.body.dataset.view === 'list') { reloaded = true; location.reload(); }
+      else toast('새 버전을 받았습니다', { label: '새로 고침', run: function () { reloaded = true; location.reload(); } });
+    });
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').then(function (reg) {
-        reg.addEventListener('updatefound', function () {
-          var w = reg.installing;
-          w && w.addEventListener('statechange', function () {
-            if (w.state === 'installed' && navigator.serviceWorker.controller) {
-              toast('새 버전이 있습니다', { label: '새로 고침', run: function () { location.reload(); } });
-            }
-          });
-        });
+        // 앱을 다시 보거나 열 때마다 새 버전이 있는지 확인
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); });
       }).catch(function () {});
     });
   }

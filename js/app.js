@@ -180,7 +180,7 @@
 
   /* ---------- GitHub 저장소와 맞추기(동기화) ----------
      저장소 폴더에 발표 하나당 파일 하나(제목__id.json). 같은 발표가 양쪽에서 바뀌었으면 나중에 고친 쪽을 남긴다. */
-  var ghQueue = Promise.resolve(), ghLast = 0;
+  var ghQueue = Promise.resolve(), ghLast = +localStorage.getItem('pt-gh-last') || 0;
   function plainDeck(d) {
     return { app: 'pt-tool', version: 1, id: d.id, title: d.title, theme: d.theme, createdAt: d.createdAt, updatedAt: d.updatedAt, slides: d.slides };
   }
@@ -258,7 +258,7 @@
           });
         });
         // 같은 브랜치에 동시에 쓰면 충돌하므로 하나씩 차례로
-        return steps.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () { ghLast = Date.now(); return res; });
+        return steps.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () { ghLast = Date.now(); localStorage.setItem('pt-gh-last', String(ghLast)); return res; });
       });
     };
     ghQueue = ghQueue.catch(function () {}).then(run);
@@ -525,14 +525,20 @@
     $('#sync').onclick = function () { doSync(false); };
     syncUI();
 
-    // 처음 실행이면 예시 발표 하나를 넣어 둔다. GitHub 저장이 켜져 있으면 열 때 한 번 맞춘다.
+    // GitHub 저장이 켜져 있으면 목록을 열 때, 앱으로 돌아올 때 맞춘다(30초 안에 맞췄으면 건너뜀)
+    function autoSync() {
+      if (!GH.ready() || navigator.onLine === false || Date.now() - ghLast < 30000) return false;
+      ghLast = Date.now();
+      doSync(true);
+      return true;
+    }
+    function onVisible() { if (document.visibilityState === 'visible') autoSync(); }
+    document.addEventListener('visibilitychange', onVisible);
+    teardown = function () { document.removeEventListener('visibilitychange', onVisible); };
+
+    // 처음 실행이면 예시 발표 하나를 넣어 둔다
     load().then(function () {
-      if (GH.ready() && navigator.onLine !== false && !sessionStorage.getItem('pt-synced')) {
-        sessionStorage.setItem('pt-synced', '1');
-        localStorage.setItem('pt-seeded', '1');
-        doSync(true);
-        return;
-      }
+      if (GH.ready()) { localStorage.setItem('pt-seeded', '1'); autoSync(); return; }
       if (!decks.length && !localStorage.getItem('pt-seeded')) {
         localStorage.setItem('pt-seeded', '1');
         Store.put(sampleDeck()).then(load);
@@ -570,14 +576,24 @@
       var save = debounce(function () {
         deck.updatedAt = Date.now();
         // 그사이 동기화로 바뀐 GitHub 정보는 살려 둔다
-        Store.get(deck.id).then(function (old) {
+        lastSave = Store.get(deck.id).then(function (old) {
           if (old && old.gh && (!deck.gh || old.gh.at >= deck.gh.at)) deck.gh = old.gh;
           return Store.put(deck);
         }).then(function () { saveEl.textContent = '저장됨'; saveEl.classList.remove('dirty'); })
           .catch(function () { saveEl.textContent = '저장 실패'; toast('저장하지 못했습니다. 기기 저장 공간을 확인해 주세요.'); });
       }, 500);
-      var touched = false;
-      function changed() { touched = true; saveEl.textContent = '저장 중'; saveEl.classList.add('dirty'); save(); }
+      var touched = false, pending = !deck.gh || deck.updatedAt > deck.gh.at, lastSave = Promise.resolve();
+      // GitHub에 올리기: 손을 멈추고 15초 뒤, 다른 앱으로 넘어갈 때, 편집을 마칠 때
+      function upload(quiet) {
+        if (!GH.ready() || !pending || navigator.onLine === false) return;
+        pending = false;
+        var id = deck.id;
+        return lastSave.catch(function () {}).then(function () { return ghSync(id); }).then(function () {
+          return Store.get(id).then(function (d) { if (d && d.gh && (!deck.gh || d.gh.at >= deck.gh.at)) deck.gh = d.gh; });
+        }).catch(function (e) { pending = true; if (!quiet) toast('GitHub에 올리지 못했습니다: ' + e.message); });
+      }
+      var autoUp = debounce(function () { upload(true); }, 15000);
+      function changed() { touched = true; pending = true; autoUp(); saveEl.textContent = '저장 중'; saveEl.classList.add('dirty'); save(); }
       var refreshThumb = debounce(function () { drawThumb(cur); }, 250);
 
       function slide() { return deck.slides[cur]; }
@@ -809,17 +825,19 @@
         if (e.target === document.body && (e.key === 'PageUp')) { e.preventDefault(); select(cur - 1); }
       }
       document.addEventListener('keydown', onKey);
-      function onHide() { if (saveEl.classList.contains('dirty')) save.flush(); }
+      function onHide(event) {
+        if (saveEl.classList.contains('dirty')) save.flush();
+        if (document.visibilityState === 'hidden' || event.type === 'pagehide') { autoUp.cancel(); upload(true); }
+      }
       document.addEventListener('visibilitychange', onHide);
       window.addEventListener('pagehide', onHide);
       teardown = function () {
         if (saveEl.classList.contains('dirty')) save.flush();
         refreshThumb.cancel();
         // 편집을 마치고 나가면 GitHub에도 올려 둔다(설정했을 때만)
-        if (GH.ready() && (touched || !deck.gh || deck.updatedAt > deck.gh.at)) {
-          var id = deck.id;
-          setTimeout(function () { ghSync(id).catch(function (e) { toast('GitHub에 올리지 못했습니다: ' + e.message); }); }, 700);
-        }
+        autoUp.cancel();
+        if (!deck.gh || deck.updatedAt > deck.gh.at) pending = true;
+        upload(false);
         document.removeEventListener('keydown', onKey);
         document.removeEventListener('visibilitychange', onHide);
         window.removeEventListener('pagehide', onHide);

@@ -21,7 +21,7 @@ function PtPlayer(stage, opt) {
 
   /* ---------- 요소 보이기 ---------- */
   function shown(el) {
-    if (el.hasAttribute('data-hide') && !el._on) return false;
+    if (el.hasAttribute('data-hide')) return !!el._on; // 누르면 보이는 요소는 클릭 순서와 상관없음
     var k = +el.getAttribute('data-step') || 0;
     return k <= step;
   }
@@ -39,10 +39,10 @@ function PtPlayer(stage, opt) {
     var tf = function (pre) { return (pre + ' ' + base).trim() || 'none'; };
     var op0 = { opacity: 0 }, op1 = { opacity: getComputedStyle(el).opacity };
     switch (a.t) {
-      case 'up': f = [{ opacity: 0, transform: tf('translate(0,48px)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
-      case 'left': f = [{ opacity: 0, transform: tf('translate(-64px,0)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
-      case 'right': f = [{ opacity: 0, transform: tf('translate(64px,0)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
-      case 'zoom': f = [{ opacity: 0, transform: tf('scale(.85)') }, { opacity: op1.opacity, transform: tf('scale(1)') }]; break;
+      case 'up': f = [{ opacity: 0, transform: tf('translate(0,32px)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
+      case 'left': f = [{ opacity: 0, transform: tf('translate(-48px,0)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
+      case 'right': f = [{ opacity: 0, transform: tf('translate(48px,0)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
+      case 'zoom': f = [{ opacity: 0, transform: tf('scale(.95)') }, { opacity: op1.opacity, transform: tf('scale(1)') }]; break;
       case 'wipe': f = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }]; break;
       case 'flip':
         var p = /perspective\(/.test(base) ? '' : 'perspective(1600px) ';
@@ -65,7 +65,7 @@ function PtPlayer(stage, opt) {
     var old = wrap, nw = make(i), sl = nw.firstElementChild;
     stage.appendChild(nw);
     wrap = nw; cur = i;
-    max = all(nw, '[data-step]').reduce(function (m, el) { return Math.max(m, +el.getAttribute('data-step') || 0); }, 0);
+    max = all(nw, '[data-step]:not([data-hide])').reduce(function (m, el) { return Math.max(m, +el.getAttribute('data-step') || 0); }, 0);
     step = s === 'end' ? max : Math.min(s || 0, max);
     all(nw, '[data-hide]').forEach(function (el) { el.classList.remove('hid'); });
     refresh(null);

@@ -342,8 +342,13 @@ var Editor = (function () {
       h.menu(anchor, [
         { label: '영상 파일 넣기 (' + mb(Model.MEDIA_MAX) + '까지)', run: function () { pickMedia('video'); } },
         { label: '소리·노래 파일 넣기', run: function () { pickMedia('audio'); } },
-        { label: '유튜브·인터넷 주소로 넣기', run: function () { addMediaUrl(); } }
+        { label: '유튜브·인터넷 주소로 넣기', run: function () { addMediaUrl(); } },
+        { label: '화면 녹화해서 넣기', run: function () { recordScreen(); } }
       ]);
+    }
+    function recordScreen(target) {
+      if (editingId) endEdit();
+      Recorder.run(h).then(function (f) { if (f) addMediaFile(f, target); });
     }
     $('#imgfile').onchange = function () {
       var f = this.files[0]; this.value = '';

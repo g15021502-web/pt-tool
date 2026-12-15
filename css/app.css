@@ -442,3 +442,33 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 @media (max-width: 1500px) { .rg { padding: 0 5px; } .ribbon { gap: 2px; } }
 @media (max-width: 1620px) { .tb.wide:not([data-c=newSlide]) span { display: none; } }
 @media (max-width: 1340px) { .tb.wide span { display: none; } }
+
+/* ---------- 화면 녹화 ---------- */
+.rec-help { margin: 0 0 4px; padding-left: 20px; color: var(--muted); display: grid; gap: 4px; font-size: 15px; }
+.rec-help b { color: var(--ink); font-weight: 600; }
+.dlg.rec-live { width: min(380px, calc(100% - 32px)); }
+.rec-now { display: flex; align-items: center; gap: 10px; font-size: 20px; color: var(--ink) !important; margin-bottom: 4px !important; }
+.rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); animation: rec-blink 1.2s steps(2, start) infinite; }
+@keyframes rec-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+.rec-time { font-variant-numeric: tabular-nums; color: var(--muted); }
+.rec-sub { font-size: 15px; }
+.dlg.rec-trim { width: min(960px, calc(100% - 32px)); max-height: calc(100% - 32px); }
+.rec-stage { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; background: #000; line-height: 0; }
+.rec-v { display: block; max-width: 100%; max-height: 52vh; }
+.rec-stage { overflow: hidden; }
+.rec-crop { position: absolute; box-sizing: border-box; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); cursor: move; touch-action: none; }
+.rec-crop:focus-visible { outline: none; border-color: #9fc5f5; border-width: 3px; }
+.rec-crop span { position: absolute; width: 22px; height: 22px; background: #fff; }
+.rec-crop [data-k="nw"] { left: -2px; top: -2px; cursor: nwse-resize; }
+.rec-crop [data-k="ne"] { right: -2px; top: -2px; cursor: nesw-resize; }
+.rec-crop [data-k="sw"] { left: -2px; bottom: -2px; cursor: nesw-resize; }
+.rec-crop [data-k="se"] { right: -2px; bottom: -2px; cursor: nwse-resize; }
+.rec-tip { font-size: 14px; margin: 8px 0 12px !important; }
+.rec-range { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.rec-range label { display: grid; gap: 4px; font-size: 15px; font-weight: 600; }
+.rec-range span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rec-range input { width: 100%; min-height: 32px; }
+.rec-info { margin: 12px 0 0 !important; font-size: 15px; color: var(--ink) !important; }
+.dlg.rec-trim .dlg-act { flex-wrap: wrap; }
+.dlg.busy .rec-stage, .dlg.busy .rec-range { pointer-events: none; opacity: .6; }

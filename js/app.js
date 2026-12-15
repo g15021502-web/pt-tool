@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 13. (10)';
+  var APP_VERSION = '2026. 12. 15. (11)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -116,7 +116,35 @@
     download(name, JSON.stringify({ app: 'pt-tool', version: 1, exportedAt: new Date().toISOString(), decks: decks.map(plainDeck) }), 'application/json');
   }
 
+  // 내보낸 HTML이 어느 컴퓨터에서나 같은 글꼴로 보이도록 글꼴 파일을 파일 안에 넣는다.
+  // 앱이 저장해 둔 글꼴을 쓰므로 인터넷이 없어도 된다. 못 읽으면 글꼴 없이 내보낸다.
+  var fontCSS = null;
+  function loadFontCSS() {
+    if (fontCSS) return Promise.resolve(fontCSS);
+    return fetch('fonts/PretendardVariable.woff2').then(function (r) {
+      if (!r.ok) throw new Error('font');
+      return r.blob();
+    }).then(function (b) {
+      return new Promise(function (ok, no) {
+        var fr = new FileReader();
+        fr.onload = function () { ok(fr.result); }; fr.onerror = no;
+        fr.readAsDataURL(b);
+      });
+    }).then(function (url) {
+      fontCSS = '@font-face{font-family:"Pretendard Variable";font-weight:45 920;font-style:normal;font-display:block;' +
+        'src:url(' + url.replace(/^data:[^;,]*/, 'data:font/woff2') + ') format("woff2")}';
+      return fontCSS;
+    });
+  }
+
   function exportHTML(deck) {
+    return loadFontCSS().then(function (f) { buildHTML(deck, f); }, function () {
+      buildHTML(deck, '');
+      toast('글꼴을 읽지 못해 글꼴 없이 내보냈습니다. 다른 컴퓨터에서는 맑은 고딕으로 보일 수 있습니다');
+    });
+  }
+
+  function buildHTML(deck, font) {
     var pages = deck.slides.map(function (s, i) {
       var t = Model.slideTitle(s);
       return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (t ? ': ' + t : '') });
@@ -124,7 +152,7 @@
     var printPages = deck.slides.map(function (s) { return '<div class="pp">' + Render.slideHTML(s, deck.theme) + '</div>'; }).join('');
     var data = JSON.stringify({ pages: pages, ids: deck.slides.map(function (s) { return s.id; }) }).replace(/</g, '\\u003c');
     var html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>' + esc(deck.title) + '</title><style>' + Render.CSS +
+      '<title>' + esc(deck.title) + '</title><style>' + font + Render.CSS +
       'html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0;overflow:hidden;touch-action:pan-y;user-select:none}' +
       '.bar{position:fixed;left:0;bottom:0;height:6px;background:#c2410c;transition:width .3s}' +
       '.num{position:fixed;right:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}#print{display:none}' +

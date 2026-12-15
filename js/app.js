@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 15. (12)';
+  var APP_VERSION = '2026. 12. 15. (13)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;

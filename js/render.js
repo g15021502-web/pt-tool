@@ -35,6 +35,7 @@ var Render = (function () {
     '.slide .img-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:32px;color:var(--muted);background:var(--soft);border:4px dashed var(--line)}',
     /* 영상·소리 */
     '.slide .el-media .md{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;background:#000;border:0}',
+    '.slide .md-yt{position:absolute;right:12px;top:12px;padding:6px 12px;border-radius:6px;font-size:22px;line-height:1.2;color:#fff;background:rgba(0,0,0,.62);text-decoration:none;white-space:nowrap}',
     '.slide.editing .el-media video,.slide.editing .el-media iframe{pointer-events:none}',
     '.slide .md-ph{position:absolute;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;font-size:30px;color:#e9edf1;background:#1b2530;overflow:hidden}',
     '.slide .md-ph svg,.slide .md-ic svg{width:min(96px,60%);height:min(96px,60%);flex:none}',
@@ -195,7 +196,9 @@ var Render = (function () {
     if (play) {
       if (yt) {
         var q = 'enablejsapi=1&rel=0&playsinline=1' + (e.play === 'auto' ? '&autoplay=1' : '') + (e.muted ? '&mute=1' : '') + (e.loop ? '&loop=1&playlist=' + yt : '');
-        return '<iframe class="md" src="https://www.youtube-nocookie.com/embed/' + yt + '?' + q + '" title="' + (lab || '유튜브 영상') + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+        // 파일로 연 HTML 등에서 유튜브가 막힐 때를 위해 새 창으로 여는 링크를 함께 둔다
+        return '<iframe class="md" src="https://www.youtube-nocookie.com/embed/' + yt + '?' + q + '" title="' + (lab || '유튜브 영상') + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
+          '<a class="md-yt" href="https://www.youtube.com/watch?v=' + yt + '" target="_blank" rel="noopener">유튜브에서 열기</a>';
       }
       return '<video class="md" preload="auto" playsinline src="' + esc(src) + '"' + (e.play === 'manual' ? ' controls' : '') + (e.loop ? ' loop' : '') + (e.muted ? ' muted' : '') +
         (lab ? ' aria-label="' + lab + '"' : '') + '></video>';

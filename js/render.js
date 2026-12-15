@@ -35,6 +35,11 @@ var Render = (function () {
     '.slide .img-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:32px;color:var(--muted);background:var(--soft);border:4px dashed var(--line)}',
     /* 영상·소리 */
     '.slide .el-media .md{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;background:#000;border:0}',
+    '.slide .md-yp{background:#1b2530;text-decoration:none;overflow:hidden}',
+    '.slide .md-yp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}',
+    '.slide .md-yb{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px;padding:16px 28px;border-radius:10px;font-size:30px;line-height:1.2;color:#fff;background:rgba(0,0,0,.72);white-space:nowrap}',
+    '.slide .md-yb svg{width:40px;height:40px}',
+    '.slide .md-yp:hover .md-yb,.slide .md-yp:focus-visible .md-yb{background:#c4302b}',
     '.slide .md-yt{position:absolute;right:12px;top:12px;padding:6px 12px;border-radius:6px;font-size:22px;line-height:1.2;color:#fff;background:rgba(0,0,0,.62);text-decoration:none;white-space:nowrap}',
     '.slide.editing .el-media video,.slide.editing .el-media iframe{pointer-events:none}',
     '.slide .md-ph{position:absolute;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;font-size:30px;color:#e9edf1;background:#1b2530;overflow:hidden}',
@@ -183,6 +188,12 @@ var Render = (function () {
     return '<div class="' + cls + '" data-id="' + esc(e.id) + '"' + at + ' style="' + st + '">' + inner + badge + '</div>';
   }
 
+  // 유튜브 미리보기 그림 + '유튜브에서 보기' (내보낸 HTML에도 그대로 넣으므로 바깥 변수를 쓰지 않는다)
+  function ytPoster(yt, lab) {
+    return '<a class="md md-yp" href="https://www.youtube.com/watch?v=' + yt + '" target="_blank" rel="noopener" aria-label="' + (lab || '유튜브 영상') + ' 유튜브 새 창에서 보기">' +
+      '<img src="https://i.ytimg.com/vi/' + yt + '/hqdefault.jpg" alt="" onerror="this.remove()">' +
+      '<span class="md-yb"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></svg>유튜브에서 보기</span></a>';
+  }
   var ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></svg>';
   var ICON_SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   // 영상·소리 요소 안쪽. 편집: 첫 장면 또는 이름표 / 발표: 실제 재생 요소 / 그 밖(작은 그림·인쇄): 이름표
@@ -195,6 +206,9 @@ var Render = (function () {
     }
     if (play) {
       if (yt) {
+        // 파일로 연 HTML(file://)에서는 유튜브가 주소 정보를 받지 못해 '동영상 플레이어 구성 오류'를 낸다.
+        // 이때는 미리보기 그림을 보여 주고 누르면 유튜브 새 창에서 재생한다.
+        if (typeof location !== 'undefined' && location.protocol === 'file:') return ytPoster(yt, lab);
         var q = 'enablejsapi=1&rel=0&playsinline=1' + (e.play === 'auto' ? '&autoplay=1' : '') + (e.muted ? '&mute=1' : '') + (e.loop ? '&loop=1&playlist=' + yt : '');
         // 파일로 연 HTML 등에서 유튜브가 막힐 때를 위해 새 창으로 여는 링크를 함께 둔다
         return '<iframe class="md" src="https://www.youtube-nocookie.com/embed/' + yt + '?' + q + '" title="' + (lab || '유튜브 영상') + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
@@ -243,5 +257,5 @@ var Render = (function () {
     document.head.appendChild(st);
   }
 
-  return { THEMES: THEMES, FF: FF, CSS: CSS, esc: esc, slideHTML: slideHTML, elHTML: elHTML, elTransform: elTransform, shapeSVG: shapeSVG, textStyle: textStyle, isEmpty: isEmpty, fit: fit, injectCSS: injectCSS };
+  return { THEMES: THEMES, FF: FF, CSS: CSS, esc: esc, slideHTML: slideHTML, elHTML: elHTML, elTransform: elTransform, shapeSVG: shapeSVG, textStyle: textStyle, isEmpty: isEmpty, fit: fit, injectCSS: injectCSS, ytPoster: ytPoster };
 })();

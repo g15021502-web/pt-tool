@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 15. (13)';
+  var APP_VERSION = '2026. 12. 15. (14)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -158,7 +158,9 @@
       '.num{position:fixed;right:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}#print{display:none}' +
       '@media print{html,body{overflow:visible;background:#fff}#stage,.bar,.num{display:none}#print{display:block}.pp{position:relative;width:16in;height:9in;page-break-after:always;--s:.8;--ox:0px;--oy:0px;overflow:hidden}@page{size:16in 9in;margin:0}}' +
       '</style></head><body><div id="stage" aria-live="polite"></div><div id="print">' + printPages + '</div><div class="bar"></div><div class="num"></div>' +
-      '<script>' + PtPlayer.toString() + '\n(function(){var D=' + data + ',n=D.pages.length,st=document.getElementById("stage");' +
+      '<script>' + PtPlayer.toString() + '\n' + Render.ytPoster.toString() + '\n(function(){var D=' + data + ',n=D.pages.length,st=document.getElementById("stage");' +
+      // 파일로 열면 유튜브가 '동영상 플레이어 구성 오류'를 내므로 미리보기 그림(누르면 유튜브 새 창)으로 바꾼다
+      'if(location.protocol==="file:")D.pages=D.pages.map(function(h){return h.replace(/<iframe class="md" src="https:\\/\\/www\\.youtube-nocookie\\.com\\/embed\\/([\\w-]+)[^"]*" title="([^"]*)"[^>]*><\\/iframe>(<a class="md-yt"[^>]*>[^<]*<\\/a>)?/g,function(m,id,t){return ytPoster(id,t)})});' +
       'function sc(){var w=innerWidth,h=innerHeight,s=Math.min(w/1920,h/1080);st.style.setProperty("--s",s);st.style.setProperty("--ox",(w-1920*s)/2+"px");st.style.setProperty("--oy",(h-1080*s)/2+"px")}sc();onresize=sc;' +
       'var P=PtPlayer(st,{n:n,ids:D.ids,reduce:matchMedia("(prefers-reduced-motion: reduce)").matches,html:function(i){return D.pages[i]},' +
       'onchange:function(i){document.querySelector(".bar").style.width=((i+1)/n*100)+"%";document.querySelector(".num").textContent=(i+1)+" / "+n}});' +

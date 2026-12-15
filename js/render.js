@@ -33,6 +33,14 @@ var Render = (function () {
     '.slide .tc li::marker{color:var(--primary)}',
     '.slide .el-image img{position:absolute;inset:0;width:100%;height:100%;display:block}',
     '.slide .img-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:32px;color:var(--muted);background:var(--soft);border:4px dashed var(--line)}',
+    /* 영상·소리 */
+    '.slide .el-media .md{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;background:#000;border:0}',
+    '.slide.editing .el-media video,.slide.editing .el-media iframe{pointer-events:none}',
+    '.slide .md-ph{position:absolute;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;font-size:30px;color:#e9edf1;background:#1b2530;overflow:hidden}',
+    '.slide .md-ph svg,.slide .md-ic svg{width:min(96px,60%);height:min(96px,60%);flex:none}',
+    '.slide .md-ic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink);background:var(--soft);border-radius:50%;cursor:pointer}',
+    '.slide .md-ic.on{color:#fff;background:var(--accent)}',
+    '.slide .md-ic.off{visibility:hidden}',
     /* 편집할 때만 */
     '.slide.editing .tc.empty::before{content:attr(data-ph);color:var(--muted);opacity:.65;pointer-events:none}',
     '.slide.editing .el-text.blank{outline:2px dashed var(--line);outline-offset:-2px}',
@@ -143,6 +151,10 @@ var Render = (function () {
       if (e.src) inner = '<img src="' + esc(e.src) + '" alt="' + esc(e.alt) + '" draggable="false" style="object-fit:' + e.fit + (e.r ? ';border-radius:' + e.r + 'px' : '') + '">';
       else if (edit) inner = '<div class="img-ph">그림 넣기<br>두 번 눌러 고르기</div>';
       else return '';
+    } else if (e.type === 'media') {
+      var r2 = mediaInner(e, edit, play);
+      if (!r2) return '';
+      inner = r2;
     }
     var at = '';
     if (e.anim) at += ' data-step="' + e.anim.step + '" data-anim="' + esc(JSON.stringify(e.anim)) + '"';
@@ -156,13 +168,40 @@ var Render = (function () {
         at += ' tabindex="0" role="' + (e.act.t === 'url' ? 'link' : 'button') + '" aria-label="' + esc((lab ? lab.slice(0, 60) + ', ' : '') + ACT_LABEL[e.act.t]) + '"';
       }
     }
+    if (e.type === 'media' && play) {
+      var yt = e.url ? Model.ytId(e.url) : '';
+      at += ' data-media="' + esc(JSON.stringify({ kind: e.kind, play: e.play, pstep: e.pstep || 0, bg: !!e.bg, loop: !!e.loop, yt: yt })) + '"';
+    }
     var steps = [];
+    if (e.type === 'media' && e.play === 'step') steps.push('▶' + e.pstep);
     if (e.anim && !e.hide) steps.push(e.anim.step);
     if (e.emph) steps.push(e.emph.step + '!');
     if (e.exit) steps.push(e.exit.step + (e.exit.t === 'dim' ? '-' : '×'));
     if (e.act) steps.push('↗');
     var badge = edit && steps.length ? '<span class="fx-b" aria-hidden="true">' + steps.join(' ') + '</span>' : '';
     return '<div class="' + cls + '" data-id="' + esc(e.id) + '"' + at + ' style="' + st + '">' + inner + badge + '</div>';
+  }
+
+  var ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></svg>';
+  var ICON_SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  // 영상·소리 요소 안쪽. 편집: 첫 장면 또는 이름표 / 발표: 실제 재생 요소 / 그 밖(작은 그림·인쇄): 이름표
+  function mediaInner(e, edit, play) {
+    var src = e.src || e.url, yt = e.url ? Model.ytId(e.url) : '', lab = esc(e.alt || '');
+    if (!src) return edit ? '<div class="md-ph">' + (e.kind === 'audio' ? ICON_SOUND + '소리 넣기' : ICON_PLAY + '영상 넣기') + '<span style="font-size:24px;opacity:.7">두 번 눌러 고르기</span></div>' : '';
+    if (e.kind === 'audio') {
+      var ic = '<div class="md-ic' + (play && !e.icon ? ' off' : '') + '"' + (play ? ' role="button" tabindex="0" aria-label="' + (lab || '소리') + ' 재생·멈춤"' : ' aria-hidden="true"') + '>' + ICON_SOUND + '</div>';
+      return ic + (play ? '<audio class="md" preload="auto" src="' + esc(src) + '"' + (e.loop ? ' loop' : '') + ' hidden></audio>' : '');
+    }
+    if (play) {
+      if (yt) {
+        var q = 'enablejsapi=1&rel=0&playsinline=1' + (e.play === 'auto' ? '&autoplay=1' : '') + (e.muted ? '&mute=1' : '') + (e.loop ? '&loop=1&playlist=' + yt : '');
+        return '<iframe class="md" src="https://www.youtube-nocookie.com/embed/' + yt + '?' + q + '" title="' + (lab || '유튜브 영상') + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+      }
+      return '<video class="md" preload="auto" playsinline src="' + esc(src) + '"' + (e.play === 'manual' ? ' controls' : '') + (e.loop ? ' loop' : '') + (e.muted ? ' muted' : '') +
+        (lab ? ' aria-label="' + lab + '"' : '') + '></video>';
+    }
+    if (edit && !yt) return '<video class="md" preload="metadata" muted playsinline src="' + esc(src) + (e.src ? '' : '#t=0.5') + '"></video>';
+    return '<div class="md-ph">' + ICON_PLAY + (yt ? '유튜브 영상' : '영상') + (lab ? '<span style="font-size:24px;opacity:.75">' + lab + '</span>' : '') + '</div>';
   }
 
   function slideHTML(s, theme, opts) {

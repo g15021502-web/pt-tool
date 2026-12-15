@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 15. (11)';
+  var APP_VERSION = '2026. 12. 15. (12)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -56,7 +56,7 @@
       dlg.className = 'dlg';
       dlg.innerHTML = '<form method="dialog"><h2>' + esc(title) + '</h2>' +
         (opts.text ? '<p>' + esc(opts.text) + '</p>' : '') +
-        (opts.input != null ? '<input class="input" name="v" maxlength="120" value="' + esc(opts.input) + '" aria-label="' + esc(title) + '">' : '') +
+        (opts.input != null ? '<input class="input" name="v" maxlength="' + (opts.max || 120) + '" value="' + esc(opts.input) + '" aria-label="' + esc(title) + '">' : '') +
         '<div class="dlg-act"><button class="btn ghost" value="cancel">취소</button><button class="btn ' + (opts.danger ? 'danger' : 'primary') + '" value="ok">' + esc(opts.ok || '확인') + '</button></div></form>';
       document.body.appendChild(dlg);
       dlg.addEventListener('close', function () {
@@ -162,7 +162,7 @@
       'function sc(){var w=innerWidth,h=innerHeight,s=Math.min(w/1920,h/1080);st.style.setProperty("--s",s);st.style.setProperty("--ox",(w-1920*s)/2+"px");st.style.setProperty("--oy",(h-1080*s)/2+"px")}sc();onresize=sc;' +
       'var P=PtPlayer(st,{n:n,ids:D.ids,reduce:matchMedia("(prefers-reduced-motion: reduce)").matches,html:function(i){return D.pages[i]},' +
       'onchange:function(i){document.querySelector(".bar").style.width=((i+1)/n*100)+"%";document.querySelector(".num").textContent=(i+1)+" / "+n}});' +
-      'onkeydown=function(e){if(e.target.closest&&e.target.closest("[data-click]")&&(e.key==="Enter"||e.key===" "))return;if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();P.next()}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){P.prev()}else if(e.key==="Home")P.go(0);else if(e.key==="End")P.go(n-1);else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
+      'onkeydown=function(e){if(e.target.closest&&e.target.closest("[data-click],[data-media]")&&(e.key==="Enter"||e.key===" "))return;if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();P.next()}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){P.prev()}else if(e.key==="Home")P.go(0);else if(e.key==="End")P.go(n-1);else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
       'var x0=null;st.onpointerdown=function(e){x0=e.clientX};st.onpointerup=function(e){if(x0==null)return;var d=e.clientX-x0;x0=null;if(Math.abs(d)>50){d<0?P.next():P.prev();return}if(P.target(e))return;e.clientX>innerWidth/3?P.next():P.prev()};P.go(0)})();' +
       '<\/script></body></html>';
     download(safeName(deck.title) + '.html', html, 'text/html');
@@ -642,7 +642,7 @@
 
       var ids = deck.slides.map(function (s) { return s.id; });
       var popt, player = PtPlayer(stage, popt = {
-        n: n, ids: ids, reduce: reduce, toast: toast,
+        n: n, ids: ids, reduce: reduce, toast: toast, silent: !!presenter,
         html: function (i) {
           var s = deck.slides[i], st = Model.slideTitle(s);
           return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (st ? ': ' + st : '') });
@@ -698,7 +698,7 @@
         if (document.querySelector('dialog[open]')) return;
         var k = e.key;
         if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].indexOf(k) > -1) {
-          if ((k === ' ' || k === 'Enter') && e.target.closest && e.target.closest('button,[data-click]')) return;
+          if ((k === ' ' || k === 'Enter') && e.target.closest && e.target.closest('button,[data-click],[data-media]')) return;
           e.preventDefault(); next();
         } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].indexOf(k) > -1) { e.preventDefault(); prev(); }
         else if (k === 'Home') go(0);
@@ -764,6 +764,7 @@
       if (chan) chan.addEventListener('message', onMsg);
 
       teardown = function () {
+        player.stop();
         document.removeEventListener('keydown', onKey);
         if (chan) chan.removeEventListener('message', onMsg);
         clearTimeout(hideT); clearInterval(tick);

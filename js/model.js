@@ -135,6 +135,28 @@ var Model = (function () {
     o = o || {};
     return { id: uid(), type: 'image', src: src || '', x: x, y: y, w: w, h: h, rot: 0, fit: o.fit || 'cover', r: 0, op: 1, shadow: false, alt: o.alt || '' };
   }
+  /* 영상·소리. 파일은 src(data: 주소)에, 인터넷 영상은 url에 둔다.
+     play: auto(장이 열리면) / step(클릭 순서에 맞춰, pstep번째 클릭) / manual(직접 누르기)
+     bg: 소리를 다음 장에서도 이어 틂(소리만). icon: 발표 때 소리 아이콘 보이기 */
+  var MEDIA_SRC = /^data:(video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp3|mp4|aac|ogg|wav|x-wav|wave|webm|x-m4a|m4a|flac));base64,/i;
+  var MEDIA_MAX = 15 * 1024 * 1024; // 파일 하나 15 MB까지
+  function ytId(u) {
+    var m = /^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(u || '');
+    return m ? m[1] : '';
+  }
+  function mediaUrlKind(u) {
+    if (typeof u !== 'string' || u.length > 500 || !/^https:\/\/[^\s"'<>]+$/i.test(u)) return '';
+    if (ytId(u)) return 'video';
+    var path = u.split(/[?#]/)[0];
+    if (/\.(mp4|webm|ogv|mov)$/i.test(path)) return 'video';
+    if (/\.(mp3|m4a|aac|ogg|oga|wav|flac)$/i.test(path)) return 'audio';
+    return '';
+  }
+  function mediaEl(kind, x, y, w, h, o) {
+    o = o || {};
+    return { id: uid(), type: 'media', kind: kind, src: o.src || '', url: o.url || '', x: x, y: y, w: w, h: h, rot: 0, op: 1, shadow: false,
+      play: o.play || (kind === 'audio' ? 'auto' : 'manual'), loop: false, muted: false, bg: false, icon: true, alt: o.alt || '' };
+  }
   function newSlide(els) { return { id: uid(), bg: '', bgImage: '', notes: '', els: els || [] }; }
 
   /* ---------- 레이아웃(새 슬라이드 서식) ---------- */
@@ -212,6 +234,15 @@ var Model = (function () {
     } else if (e.type === 'image') {
       out = extend(base, { type: 'image', src: typeof e.src === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(e.src) ? e.src : '',
         fit: ['cover', 'contain', 'fill'].indexOf(e.fit) > -1 ? e.fit : 'cover', r: num(e.r, 0, 0, 2000), alt: String(e.alt || '').slice(0, 200) });
+    } else if (e.type === 'media') {
+      var kind = e.kind === 'audio' ? 'audio' : 'video';
+      var src = typeof e.src === 'string' && MEDIA_SRC.test(e.src) && e.src.slice(5, 10).toLowerCase() === kind ? e.src : '';
+      var url = !src && mediaUrlKind(e.url) === kind ? e.url : '';
+      out = extend(base, { type: 'media', kind: kind, src: src, url: url,
+        play: ['auto', 'step', 'manual'].indexOf(e.play) > -1 ? e.play : 'manual',
+        loop: !!e.loop, muted: kind === 'video' && !!e.muted, bg: kind === 'audio' && !!e.bg, icon: e.icon !== false,
+        alt: String(e.alt || '').slice(0, 200) });
+      if (out.play === 'step') out.pstep = Math.round(num(e.pstep, 1, 1, 50));
     } else return null;
     out.op = num(e.op, 1, 0, 1);
     out.shadow = !!e.shadow;
@@ -288,6 +319,6 @@ var Model = (function () {
 
   return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS, TRANS: TRANS, ANIMS: ANIMS, EXITS: EXITS, EMPHS: EMPHS, trDur: trDur,
     uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
-    textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, newSlide: newSlide, layout: layout,
+    textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, mediaEl: mediaEl, ytId: ytId, mediaUrlKind: mediaUrlKind, MEDIA_SRC: MEDIA_SRC, MEDIA_MAX: MEDIA_MAX, newSlide: newSlide, layout: layout,
     cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy };
 })();

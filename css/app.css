@@ -438,6 +438,7 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .olist { grid-template-columns: minmax(0, 1fr); }
 .olist li { min-width: 0; }
 .panel { overflow-x: hidden; }
-@media (max-width: 1600px) { .tb.wide.opt span { display: none; } .tb.wide.opt { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 1760px) { .tb.wide.opt span { display: none; } .tb.wide.opt { padding-left: 8px; padding-right: 8px; } }
 @media (max-width: 1500px) { .rg { padding: 0 5px; } .ribbon { gap: 2px; } }
-@media (max-width: 1400px) { .tb.wide:not([data-c=newSlide]) span { display: none; } }
+@media (max-width: 1620px) { .tb.wide:not([data-c=newSlide]) span { display: none; } }
+@media (max-width: 1340px) { .tb.wide span { display: none; } }

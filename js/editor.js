@@ -16,6 +16,7 @@ var Editor = (function () {
       redo: '<path d="M13 7h4V3"/><path d="M16.5 7A7 7 0 1 0 15 15"/>',
       text: '<path d="M4 4h12M10 4v12M7 16h6"/>',
       image: '<rect x="2.5" y="4" width="15" height="12" rx="1"/><path d="m4 14 4-4 3 3 2-2 3 3"/><circle cx="13" cy="8" r="1.2"/>',
+      media: '<rect x="2.5" y="4" width="15" height="12" rx="1"/><path d="M8.5 7.5v5l4-2.5z"/>',
       shape: '<rect x="2.5" y="8" width="8" height="8"/><circle cx="13" cy="7" r="4.5"/>',
       aL: '<path d="M3 5h14M3 9h9M3 13h14M3 17h9"/>', aC: '<path d="M3 5h14M5.5 9h9M3 13h14M5.5 17h9"/>',
       aR: '<path d="M3 5h14M8 9h9M3 13h14M8 17h9"/>', aJ: '<path d="M3 5h14M3 9h14M3 13h14M3 17h14"/>',
@@ -53,7 +54,8 @@ var Editor = (function () {
       '<div class="rg"><button class="tb wide" data-c="newSlide" aria-haspopup="menu">' + I('slide') + '<span>새 슬라이드</span></button></div>' +
       '<div class="rg"><button class="tb wide" data-c="addText" title="텍스트 상자" aria-label="텍스트 상자">' + I('text') + '<span>텍스트 상자</span></button>' +
       '<button class="tb wide" data-c="addShape" aria-haspopup="true" aria-label="도형" title="도형">' + I('shape') + '<span>도형</span></button>' +
-      '<button class="tb wide" data-c="addImage" aria-label="그림" title="그림">' + I('image') + '<span>그림</span></button></div>' +
+      '<button class="tb wide" data-c="addImage" aria-label="그림" title="그림">' + I('image') + '<span>그림</span></button>' +
+      '<button class="tb wide" data-c="addMedia" aria-haspopup="menu" aria-label="영상·소리" title="영상·소리">' + I('media') + '<span>영상·소리</span></button></div>' +
       '<div class="rg"><select class="tsel" id="fsize" aria-label="글자 크기(pt)" title="글자 크기(pt)">' +
       SIZES.map(function (p) { return '<option value="' + p + '">' + p + '</option>'; }).join('') + '<option value="" hidden></option></select>' +
       '<button class="tb" data-c="grow" title="글자 크게" aria-label="글자 크게">' + I('grow') + '</button>' +
@@ -83,7 +85,7 @@ var Editor = (function () {
       '<section class="work"><div class="canvas fit" id="canvas"></div>' +
       '<textarea class="input notes-in" id="notes" rows="2" placeholder="발표 메모(발표자에게만 보임)" aria-label="발표 메모"></textarea></section>' +
       '<aside class="panel" id="panel" aria-label="서식"></aside></div>' +
-      '<input type="file" id="imgfile" accept="image/*" hidden>';
+      '<input type="file" id="imgfile" accept="image/*" hidden><input type="file" id="mdfile" accept="video/mp4,video/webm,video/quicktime,audio/*" hidden>';
 
     var canvas = $('#canvas'), thumbs = $('#thumbs'), panel = $('#panel'), saveEl = $('#save'), rb = $('#rb');
     Render.fit(canvas);
@@ -280,6 +282,69 @@ var Editor = (function () {
     }
     var imgTarget = null;
     function pickImage(target) { imgTarget = target || null; $('#imgfile').click(); }
+
+    /* ---------- 영상·소리 ---------- */
+    var mdTarget = null;
+    function pickMedia(kind, target) {
+      mdTarget = target || null;
+      $('#mdfile').accept = kind === 'audio' ? 'audio/*' : kind === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'video/mp4,video/webm,video/quicktime,audio/*';
+      $('#mdfile').click();
+    }
+    $('#mdfile').onchange = function () { var f = this.files[0]; this.value = ''; if (f) addMediaFile(f, mdTarget); mdTarget = null; };
+    function mb(n) { return (n / 1048576).toFixed(1) + ' MB'; }
+    function addMediaFile(file, target) {
+      var kind = /^video\//.test(file.type) ? 'video' : /^audio\//.test(file.type) ? 'audio' : '';
+      if (!kind) return h.toast('영상(mp4·webm)이나 소리(mp3·m4a·wav 등) 파일만 넣을 수 있습니다');
+      if (file.size > Model.MEDIA_MAX) return h.toast('파일이 너무 큽니다(' + mb(file.size) + '). ' + mb(Model.MEDIA_MAX) + ' 이하로 줄이거나, 긴 영상은 유튜브 주소로 넣어 주세요');
+      h.toast('영상·소리를 넣는 중입니다…');
+      var fr = new FileReader();
+      fr.onerror = function () { h.toast('파일을 읽지 못했습니다'); };
+      fr.onload = function () {
+        var url = String(fr.result).replace(/^data:([^;,]*)/, function (m0, t) {
+          t = (t || file.type || '').toLowerCase();
+          if (t === 'audio/mp3') t = 'audio/mpeg';
+          if (t === 'video/quicktime') t = 'video/mp4';
+          return 'data:' + t;
+        });
+        if (!Model.MEDIA_SRC.test(url)) return h.toast('이 형식은 넣을 수 없습니다. 영상은 mp4, 소리는 mp3를 권장합니다');
+        placeMedia(kind, { src: url, alt: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }, target);
+      };
+      fr.readAsDataURL(file);
+    }
+    function addMediaUrl(target) {
+      h.ask('인터넷 영상·소리 주소', { input: target && target.url || '', max: 500, ok: '넣기',
+        text: '유튜브 주소, 또는 .mp4·.mp3 등으로 끝나는 주소를 붙여 넣으세요. 발표할 때 인터넷이 필요합니다.' }).then(function (u) {
+        if (!u) return;
+        var kind = Model.mediaUrlKind(u);
+        if (!kind) return h.toast('넣을 수 없는 주소입니다. https로 시작하는 유튜브 주소나 영상·소리 파일 주소를 넣어 주세요');
+        placeMedia(kind, { url: u }, target);
+      });
+    }
+    function placeMedia(kind, o, target) {
+      if (target && byId(target.id)) {
+        push(); target.kind = kind; target.src = o.src || ''; target.url = o.url || '';
+        if (o.alt && !target.alt) target.alt = o.alt;
+        if (kind === 'video') target.bg = false; else target.muted = false;
+        redrawEl(target); changed(); drawPanel(); return;
+      }
+      if (kind === 'audio') return insert(Model.mediaEl('audio', 1664, 866, 160, 160, o));
+      var done = function (vw, vh) {
+        var k = Math.min(1200 / vw, 675 / vh), w = Math.round(vw * k), hh = Math.round(vh * k);
+        insert(Model.mediaEl('video', Math.round((1920 - w) / 2), Math.round((1080 - hh) / 2), w, hh, o));
+      };
+      if (!o.src) return done(16, 9);
+      var v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
+      v.onloadedmetadata = function () { done(v.videoWidth || 16, v.videoHeight || 9); v.removeAttribute('src'); v.load(); };
+      v.onerror = function () { h.toast('이 영상은 브라우저에서 재생할 수 없는 형식입니다. mp4(H.264)로 바꿔 넣어 주세요'); };
+      v.src = o.src;
+    }
+    function mediaMenu(anchor) {
+      h.menu(anchor, [
+        { label: '영상 파일 넣기 (' + mb(Model.MEDIA_MAX) + '까지)', run: function () { pickMedia('video'); } },
+        { label: '소리·노래 파일 넣기', run: function () { pickMedia('audio'); } },
+        { label: '유튜브·인터넷 주소로 넣기', run: function () { addMediaUrl(); } }
+      ]);
+    }
     $('#imgfile').onchange = function () {
       var f = this.files[0]; this.value = '';
       if (!f) return;
@@ -464,7 +529,7 @@ var Editor = (function () {
         var c = b.dataset.c || b.id;
         if (c === 'guides') { b.setAttribute('aria-pressed', String(guidesOn)); return; }
         if (c === 'fxorder') return;
-        if (/^(newSlide|addText|addShape|addImage|arrange)$/.test(c)) { if (c === 'arrange') b.disabled = !sel.length; return; }
+        if (/^(newSlide|addText|addShape|addImage|addMedia|arrange)$/.test(c)) { if (c === 'arrange') b.disabled = !sel.length; return; }
         if (c === 'fill' || c === 'stroke') { b.disabled = !shapes.length; return; }
         b.disabled = !textOn;
       });
@@ -695,6 +760,7 @@ var Editor = (function () {
     function dbl(id, ev) {
       var e = byId(id); if (!e) return;
       if (e.type === 'image') return pickImage(e);
+      if (e.type === 'media') return e.url ? addMediaUrl(e) : pickMedia(e.kind, e);
       if (hasText(e)) beginEdit(id, { x: ev.clientX, y: ev.clientY });
     }
     function track(onMove, onUp) {
@@ -799,6 +865,7 @@ var Editor = (function () {
       if (!f) return;
       e.preventDefault();
       var n = e.target.closest('.el'), t = n && byId(n.dataset.id);
+      if (/^(video|audio)\//.test(f.type)) return addMediaFile(f, t && t.type === 'media' ? t : null);
       addImageFile(f, t && t.type === 'image' ? t : null);
     });
 
@@ -818,6 +885,7 @@ var Editor = (function () {
         case 'addText': return addText();
         case 'addShape': if (editingId) endEdit(); return shapeMenu(b);
         case 'addImage': if (editingId) endEdit(); return pickImage();
+        case 'addMedia': if (editingId) endEdit(); return mediaMenu(b);
         case 'grow': return stepSize(1);
         case 'shrink': return stepSize(-1);
         case 'foreColor': return colorPop(b, {}, function (v) { textCmd('foreColor', v); });
@@ -888,6 +956,21 @@ var Editor = (function () {
             '<div class="grid2" style="margin-top:8px">' + numIn('r', '모서리', e.r, 2, 'px') + '</div>' +
             '<label class="lbl">그림 설명(화면 읽기용)<input class="input" data-t="alt" value="' + esc(e.alt || '') + '"></label></div>';
         }
+        if (e.type === 'media') {
+          var au = e.kind === 'audio', has = e.src || e.url;
+          out += '<div class="pgroup"><h3>' + (au ? '소리' : '영상') + '</h3><div class="row wrap">' +
+            '<button class="btn ghost small" data-act="mdfile">' + (has ? '파일 바꾸기' : '파일 고르기') + '</button>' +
+            '<button class="btn ghost small" data-act="mdurl">' + (e.url ? '주소 바꾸기' : '주소로 넣기') + '</button></div>' +
+            (e.src ? '<p class="hint">발표 파일 안에 들어 있음 · ' + mb(Math.round(e.src.length * 0.75)) + ' · 인터넷 없이 재생</p>' : '') +
+            (e.url ? '<p class="hint">' + (Model.ytId(e.url) ? '유튜브 영상' : '인터넷 주소') + ' · 발표할 때 인터넷 필요' + (Model.ytId(e.url) ? '. 내보낸 HTML 파일을 컴퓨터에서 바로 열면 유튜브가 재생되지 않을 수 있음' : '') + '</p>' : '') +
+            '<p class="sub-h">재생</p>' + seg('mplay', [['auto', '장이 열리면'], ['step', '클릭하면'], ['manual', '직접 누르기']], e.play) +
+            (e.play === 'step' ? '<div class="grid2" style="margin-top:8px">' + numIn('pstep', '클릭 순서', e.pstep || 1) + '</div>' : '') +
+            '<p class="hint">' + (e.play === 'auto' ? '이 장으로 넘어오면 바로 재생합니다.' : e.play === 'step' ? '이 순서의 클릭(→ 키)에 재생합니다. 앞으로 돌아가면 멈춥니다.' :
+              au ? '발표 중 소리 아이콘을 눌러 재생·멈춤합니다.' : '발표 중 영상의 조작 단추로 재생합니다.') + '</p>' +
+            chk('loop', '반복 재생', e.loop) + (au ? chk('bg', '다음 장에서도 계속 틀기', e.bg) + chk('icon', '발표 때 소리 아이콘 보이기', e.icon !== false) : chk('muted', '소리 끄고 재생', e.muted)) +
+            '<label class="lbl">설명(화면 읽기용)<input class="input" data-t="alt" value="' + esc(e.alt || '') + '"></label>' +
+            '<p class="hint">노래·영상은 저작권을 확인하고 넣으세요.</p></div>';
+        }
         if (hasText(e)) {
           out += '<div class="pgroup"><h3>글</h3><label class="lbl">글꼴<select class="input" data-sel="ff">' +
             Object.keys(Model.FONTS).map(function (k) { return '<option value="' + k + '"' + (e.s.ff === k ? ' selected' : '') + '>' + Model.FONTS[k] + '</option>'; }).join('') + '</select></label>' +
@@ -901,7 +984,7 @@ var Editor = (function () {
     var REDUCE = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     var fx = PtPlayer(document.createElement('div'), { n: 0, reduce: REDUCE });
     function maxStep() {
-      return els().reduce(function (m, x) { return Math.max(m, x.anim && !x.hide ? x.anim.step : 0, x.emph ? x.emph.step : 0, x.exit ? x.exit.step : 0); }, 0);
+      return els().reduce(function (m, x) { return Math.max(m, x.anim && !x.hide ? x.anim.step : 0, x.emph ? x.emph.step : 0, x.exit ? x.exit.step : 0, x.type === 'media' && x.play === 'step' ? x.pstep || 0 : 0); }, 0);
     }
     // 앞 장에서 이 장으로 넘어가는 모습을 캔버스 위에서 보여 준다
     function previewTr() {
@@ -920,6 +1003,7 @@ var Editor = (function () {
       var t = Model.plain(x.html || '').replace(/\s+/g, ' ').trim();
       if (t) return t.length > 18 ? t.slice(0, 18) + '…' : t;
       if (x.type === 'image') return x.alt ? x.alt.slice(0, 18) : '그림';
+      if (x.type === 'media') return x.alt ? x.alt.slice(0, 18) : x.kind === 'audio' ? '소리' : '영상';
       var k = Model.SHAPES.filter(function (q) { return q.id === x.kind; })[0];
       return x.type === 'shape' ? (k ? k.name : '도형') : '글상자';
     }
@@ -1039,6 +1123,7 @@ var Editor = (function () {
         var v = b.dataset.v, sk = b.dataset.seg;
         if (sk === 'theme') { push(); deck.theme = v; changed(true); redrawAll(); return; }
         if (sk === 'fit') return setProp(list, function (x) { x.fit = v; });
+        if (sk === 'mplay') { var ns0 = maxStep() + 1; setProp(list, function (x) { x.play = v; if (v === 'step') x.pstep = x.pstep || ns0; else delete x.pstep; }); return drawPanel(); }
         if (sk === 'valign') return setProp(list, function (x) { x.s.valign = v; });
       }
       if (b.dataset.align) return align(b.dataset.align);
@@ -1061,6 +1146,8 @@ var Editor = (function () {
         case 'dup': return duplicate();
         case 'del': return delSel();
         case 'img': return pickImage(e);
+        case 'mdfile': return pickMedia(e.kind, e);
+        case 'mdurl': return addMediaUrl(e);
         case 'ratio':
           var im = new Image(); im.onload = function () { setProp([e], function (x) { x.h = round(x.w * im.naturalHeight / im.naturalWidth); }); }; im.src = e.src; return;
       }
@@ -1088,6 +1175,10 @@ var Editor = (function () {
         return setProp(list.filter(function (x) { return x[k2]; }), function (x) {
           if (isStep) x[k2].step = Math.max(1, Math.min(50, Math.round(nv2))); else x[k2].d = Math.max(100, Math.min(3000, Math.round(nv2)));
         }, 'panel:' + t.dataset.n);
+      }
+      if (t.dataset.n === 'pstep') {
+        var pv = parseFloat(t.value); if (!isFinite(pv)) return;
+        return setProp(list.filter(function (x) { return x.type === 'media'; }), function (x) { x.pstep = Math.max(1, Math.min(50, Math.round(pv))); }, 'panel:pstep');
       }
       if (t.dataset.n === 'astep' || t.dataset.n === 'ad' || t.dataset.n === 'adelay') {
         var nv = parseFloat(t.value); if (!isFinite(nv)) return;

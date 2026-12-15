@@ -1,12 +1,14 @@
 /* 발표 재생기: 슬라이드 넘김 효과, 클릭마다 나타나기, 누르면 하는 일(이동·웹 주소·펼치기).
    앱의 발표 화면과 내보낸 HTML 파일이 같이 쓴다. 내보낼 때 이 함수의 글자를 그대로 넣으므로
    바깥 변수를 쓰지 않는다.
-   opt = { n, html(i), ids[], reduce, onchange(i, step), toast(msg) } */
+   영상·소리: 장이 열리면 / 클릭 순서에 맞춰 / 직접 눌러 재생. 다른 장으로 가면 멈춘다(이어 틀기 소리는 계속).
+   opt = { n, html(i), ids[], reduce, silent(발표자 화면: 소리 없이), onchange(i, step), toast(msg) } */
 function PtPlayer(stage, opt) {
   'use strict';
   var EASE = 'cubic-bezier(.2,0,0,1)', EASE_IO = 'cubic-bezier(.4,0,.2,1)';
   var TRD = { none: 0, fade: 300, push: 350, wipe: 500, zoom: 350, cube: 700, flip: 500 };
   var cur = -1, step = 0, max = 0, wrap = null, running = [], hist = [];
+  var bg = null; // 다음 장에서도 이어 트는 소리 { id, a }
   var canAnim = typeof Element !== 'undefined' && !!Element.prototype.animate;
 
   function all(root, sel) { return [].slice.call(root.querySelectorAll(sel)); }
@@ -29,6 +31,11 @@ function PtPlayer(stage, opt) {
   }
   function shown(el) { return state(el).vis; }
   function refresh(animStep) {
+    if (wrap && !opt.silent) all(wrap, '[data-media]').forEach(function (el) {
+      var m = data(el, 'data-media'); if (!m || m.play !== 'step') return;
+      if (animStep != null && m.pstep === animStep) mplay(el);
+      else if (step < m.pstep) { if (m.bg && bg && bg.id === el.getAttribute('data-id')) stopBg(); else mpause(el, true); }
+    });
     all(wrap, '[data-step],[data-hide],[data-exit],[data-emph]').forEach(function (el) {
       if (el._nb) return;
       var st = state(el), was = el.style.visibility !== 'hidden';
@@ -76,12 +83,68 @@ function PtPlayer(stage, opt) {
     play(el, f, { duration: d, delay: delay, easing: EASE, fill: 'backwards' });
   }
 
+  /* ---------- 영상·소리 ---------- */
+  function mediaOf(el) { return el.querySelector('video,audio,iframe'); }
+  function ytCmd(f, fn) { try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: fn, args: [] }), '*'); } catch (e) {} }
+  function mplay(el) {
+    var m = data(el, 'data-media'), v = mediaOf(el); if (!m || !v) return;
+    if (m.bg && m.kind === 'audio') { startBg(el, v); mark(el, true); return; }
+    if (v.tagName === 'IFRAME') return ytCmd(v, 'playVideo');
+    var p = v.play(); if (p && p.catch) p.catch(function () { if (opt.toast) opt.toast('브라우저가 자동 재생을 막았습니다. 영상·소리를 한 번 눌러 주세요.'); });
+    mark(el, true);
+  }
+  function mpause(el, rewind) {
+    var v = mediaOf(el); if (!v) return;
+    if (v.tagName === 'IFRAME') return ytCmd(v, 'pauseVideo');
+    v.pause(); if (rewind) { try { v.currentTime = 0; } catch (e) {} }
+    mark(el, false);
+  }
+  function mark(el, on) { var ic = el.querySelector('.md-ic'); if (ic) ic.classList.toggle('on', on); }
+  function startBg(el, v) {
+    var id = el.getAttribute('data-id');
+    if (bg && bg.id === id && !bg.a.paused) return;
+    stopBg();
+    stage.appendChild(v); // 장을 바꿔도 남도록 장 바깥(무대)으로 옮긴다. 문서에서 빼면 브라우저가 멈춤
+    bg = { id: id, a: v };
+    v.addEventListener('ended', function () { if (bg && bg.a === v) bg = null; });
+    var p = v.play(); if (p && p.catch) p.catch(function () { if (opt.toast) opt.toast('브라우저가 자동 재생을 막았습니다. 소리 아이콘을 눌러 주세요.'); });
+  }
+  function stopBg() { if (bg) { bg.a.pause(); if (bg.a.parentNode) bg.a.parentNode.removeChild(bg.a); bg = null; } }
+  function toggle(el) {
+    var m = data(el, 'data-media'), v = mediaOf(el);
+    if (m && m.bg && m.kind === 'audio' && bg && bg.id === el.getAttribute('data-id')) { if (bg.a.paused) bg.a.play(); else bg.a.pause(); mark(el, !bg.a.paused); return; }
+    if (!v || v.tagName === 'IFRAME') return;
+    if (v.paused) mplay(el); else mpause(el);
+  }
+  function quiet(w) {
+    all(w, '[data-media]').forEach(function (el) {
+      var v = mediaOf(el); if (!v) return;
+      if (v.tagName === 'AUDIO') v.parentNode.removeChild(v);
+      else if (v.tagName === 'VIDEO') v.muted = true;
+      else v.src = v.src.replace('autoplay=1', 'autoplay=0') + '&mute=1';
+    });
+  }
+  function enter(w, s) {
+    all(w, '[data-media]').forEach(function (el) {
+      var m = data(el, 'data-media'), v = mediaOf(el);
+      if (v && v.tagName !== 'IFRAME') v.addEventListener('ended', function () { mark(el, false); });
+      if (m.bg && bg && bg.id === el.getAttribute('data-id')) { mark(el, !bg.a.paused); var a = mediaOf(el); if (a) a.parentNode.removeChild(a); return; }
+      if (opt.silent) return;
+      if (m.play === 'auto' && !m.yt) mplay(el); // 유튜브는 주소에 넣은 자동 재생으로 시작
+    });
+  }
+  function leaveMedia(w) {
+    if (!w) return;
+    all(w, '[data-media]').forEach(function (el) { var v = mediaOf(el); if (v && v.tagName !== 'IFRAME') v.pause(); });
+  }
+
   /* ---------- 장 바꾸기 ---------- */
   function make(i) {
     var w = document.createElement('div');
     w.className = 'pw';
     w.style.cssText = 'position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden';
     w.innerHTML = opt.html(i);
+    if (opt.silent) quiet(w);
     return w;
   }
   function show(i, s, dir) {
@@ -93,11 +156,14 @@ function PtPlayer(stage, opt) {
       var k = el.hasAttribute('data-hide') ? 0 : +el.getAttribute('data-step') || 0, x = data(el, 'data-exit'), e = data(el, 'data-emph');
       return Math.max(m, k, x ? x.step : 0, e ? e.step : 0);
     }, 0);
+    all(nw, '[data-media]').forEach(function (el) { var md = data(el, 'data-media'); if (md && md.play === 'step') max = Math.max(max, md.pstep); });
     step = s === 'end' ? max : Math.min(s || 0, max);
     all(nw, '[data-hide]').forEach(function (el) { el.classList.remove('hid'); });
     // 돌아가기 단추는 다른 장에서 이동해 왔을 때만 보인다
     all(nw, '[data-click]').forEach(function (el) { var a = data(el, 'data-click'); if (a && a.t === 'back' && !hist.length) { el._nb = true; el.style.visibility = 'hidden'; } });
     refresh(null);
+    leaveMedia(old);
+    enter(nw);
     transition(old, nw, dir, (sl && data(sl, 'data-tr')) || { t: 'fade', d: 300 });
     if (opt.onchange) opt.onchange(cur, step, max);
   }
@@ -152,7 +218,13 @@ function PtPlayer(stage, opt) {
 
   /* ---------- 누르면 하는 일 ---------- */
   function act(el) {
-    var a = data(el, 'data-click'); if (!a) return false;
+    var a = data(el, 'data-click');
+    if (!a && el.hasAttribute('data-media')) {
+      var m = data(el, 'data-media');
+      if (!(m.kind === 'video' && m.play === 'manual')) toggle(el); // 직접 누르기 영상은 영상 자체의 조작 단추를 쓴다
+      return true;
+    }
+    if (!a) return false;
     if (a.t === 'next') { if (!next()) return true; }
     else if (a.t === 'prev') prev();
     else if (a.t === 'first') go(0);
@@ -172,7 +244,7 @@ function PtPlayer(stage, opt) {
     return true;
   }
   function target(e) {
-    var el = e.target && e.target.closest ? e.target.closest('[data-click]') : null;
+    var el = e.target && e.target.closest ? e.target.closest('[data-click],[data-media]') : null;
     return el && wrap && wrap.contains(el) ? el : null;
   }
   stage.addEventListener('click', function (e) { var el = target(e); if (el) { e.stopPropagation(); act(el); } });
@@ -183,6 +255,7 @@ function PtPlayer(stage, opt) {
 
   return {
     next: next, prev: prev, go: go, act: act, target: target, build: build,
+    stop: function () { stopBg(); if (wrap) all(wrap, '[data-media]').forEach(function (el) { mpause(el); }); },
     get i() { return cur; }, get step() { return step; }, get max() { return max; }
   };
 }

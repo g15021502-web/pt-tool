@@ -1150,7 +1150,7 @@ var Editor = (function () {
         if (hasText(e)) {
           out += '<div class="pgroup"><h3>글</h3><label class="lbl">글꼴<select class="input" data-sel="ff">' +
             Object.keys(Model.FONTS).map(function (k) { return '<option value="' + k + '"' + (e.s.ff === k ? ' selected' : '') + '>' + Model.FONTS[k] + '</option>'; }).join('') + '</select></label>' +
-            '<div class="grid2">' + numIn('lh', '줄 간격', e.s.lh, 0.05, '배') + numIn('ls', '글자 간격', Math.round(e.s.ls * 100), 1, '%') + numIn('pad', '안쪽 여백', e.s.pad, 2, 'px') + '</div>' +
+            '<div class="grid2">' + numIn('lh', '줄 간격', e.s.lh, 0.05, '배') + numIn('ls', '글자 간격', Math.round(e.s.ls * 100), 1, '%') + numIn('ps', '문단 간격', e.s.ps || 0, 0.1, 'em') + numIn('pad', '안쪽 여백', e.s.pad, 2, 'px') + '</div>' +
             '<p class="sub-h">세로 맞춤</p>' + seg('valign', [['top', '위'], ['middle', '가운데'], ['bottom', '아래']], e.s.valign) + '</div>';
         }
         out += mid + common(e);

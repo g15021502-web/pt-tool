@@ -322,6 +322,7 @@ function PtPlayer(stage, opt) {
 
   /* ---------- 누르면 하는 일 ---------- */
   function act(el) {
+    if (el.tagName === 'A') { var lk = el.getAttribute('href') || ''; if (/^https?:\/\//i.test(lk)) window.open(lk, '_blank', 'noopener'); return true; }   // 글 속 링크
     var a = data(el, 'data-click');
     if (!a && el.hasAttribute('data-media')) {
       var m = data(el, 'data-media');
@@ -348,10 +349,12 @@ function PtPlayer(stage, opt) {
     return true;
   }
   function target(e) {
+    var lk = e.target && e.target.closest ? e.target.closest('a[href]') : null;   // 글 속 링크는 장을 넘기지 않고 새 창으로
+    if (lk && !lk.target && wrap && wrap.contains(lk)) return lk;
     var el = e.target && e.target.closest ? e.target.closest('[data-click],[data-media]') : null;
     return el && wrap && wrap.contains(el) ? el : null;
   }
-  stage.addEventListener('click', function (e) { var el = target(e); if (el) { e.stopPropagation(); act(el); } });
+  stage.addEventListener('click', function (e) { var el = target(e); if (el) { e.stopPropagation(); if (el.tagName === 'A') e.preventDefault(); act(el); } });
   stage.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     var el = target(e); if (el) { e.preventDefault(); e.stopPropagation(); act(el); }

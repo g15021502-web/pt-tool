@@ -89,8 +89,11 @@ var Model = (function () {
 
   /* ---------- 글 정리(허용 목록) ---------- */
   var TAGS = { DIV: 'div', P: 'div', BR: 'br', SPAN: 'span', B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's',
-    UL: 'ul', OL: 'ol', LI: 'li', SUB: 'sub', SUP: 'sup', FONT: 'span' };
-  var PROPS = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'text-align', 'line-height', 'margin-left', 'padding-left'];
+    UL: 'ul', OL: 'ol', LI: 'li', SUB: 'sub', SUP: 'sup', FONT: 'span', A: 'a' };
+  var PROPS = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'text-align', 'line-height', 'margin-left', 'padding-left', 'list-style-type'];
+  // 목록 모양(글 도구 묶음): 허용한 값만 남긴다
+  var LIST_TYPES = ['decimal', 'hangul', 'lower-alpha', 'disc', 'circle', 'square', '"– "'];
+  var LINK_OK = /^https?:\/\/[^\s"'<>]+$/i;
   var badVal = /url\s*\(|expression|javascript:|[<>]|@import|\\/i;
   function cleanStyle(el, drop) {
     var out = [];
@@ -99,6 +102,7 @@ var Model = (function () {
       var v = el.style.getPropertyValue(p);
       if (!v || badVal.test(v) || v.length > 80) return;
       if (p === 'font-size' && !/^\d+(\.\d+)?px$/.test(v)) return;
+      if (p === 'list-style-type' && LIST_TYPES.indexOf(v) < 0) return;
       out.push(p + ':' + v);
     });
     return out.join(';');
@@ -107,6 +111,7 @@ var Model = (function () {
   function sanitize(html, drop) {
     if (!html) return '';
     var doc = new DOMParser().parseFromString('<body>' + String(html) + '</body>', 'text/html');
+    var inLink = false;
     function walk(node, out) {
       Array.prototype.forEach.call(node.childNodes, function (n) {
         if (n.nodeType === 3) { out.appendChild(document.createTextNode(n.nodeValue)); return; }
@@ -118,6 +123,16 @@ var Model = (function () {
         }
         if (drop && drop.indexOf('font-weight') > -1 && tag === 'b') { walk(n, out); return; }
         if (drop && drop.indexOf('font-style') > -1 && tag === 'i') { walk(n, out); return; }
+        if (tag === 'a') {
+          // 글 속 링크: http(s) 주소 하나만 남기고 다른 속성은 모두 지운다. 잘못된 주소·겹친 링크는 글만 남긴다
+          var hr = String(n.getAttribute('href') || '').trim();
+          if (inLink || hr.length > 500 || !LINK_OK.test(hr)) { walk(n, out); return; }
+          var ae = document.createElement('a');
+          ae.setAttribute('href', hr);
+          inLink = true; walk(n, ae); inLink = false;
+          if (ae.firstChild) out.appendChild(ae);
+          return;
+        }
         var e = document.createElement(tag);
         if (tag !== 'br') {
           var st = cleanStyle(n, drop);
@@ -267,6 +282,7 @@ var Model = (function () {
       color: okColor(s.color) ? s.color : 'theme:ink', align: ['left', 'center', 'right', 'justify'].indexOf(s.align) > -1 ? s.align : 'left',
       valign: ['top', 'middle', 'bottom'].indexOf(s.valign) > -1 ? s.valign : 'top', lh: num(s.lh, 1.3, 0.8, 3), ff: FONTS[s.ff] ? s.ff : 'sans',
       ls: num(s.ls, 0, -0.2, 0.5), pad: num(s.pad, 8, 0, 200), fi: !!s.fi, td: ['', 'underline', 'line-through'].indexOf(s.td) > -1 ? s.td : '' };
+    if (+s.ps > 0) st.ps = Math.round(num(s.ps, 0, 0, 3) * 100) / 100;   // 문단 사이 간격(em). 없으면 예전과 같다
     var out;
     if (e.type === 'text') {
       out = extend(base, { type: 'text', html: sanitize(e.html), ph: String(e.ph || '').slice(0, 80), auto: !!e.auto, s: st });

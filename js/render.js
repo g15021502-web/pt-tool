@@ -236,7 +236,7 @@ var Render = (function () {
       (e.shadow ? ';filter:drop-shadow(0 10px 18px rgba(0,0,0,.28))' : '');
     var inner = '', cls = 'el el-' + e.type;
     if (Model.own(TYPES, e.type)) {
-      inner = TYPES[e.type].html(e, edit, play) || '';
+      inner = TYPES[e.type].html(e, edit, play, opts) || '';
       if (!inner) return '';
     } else if (e.type === 'text') {
       var empty = isEmpty(e.html);
@@ -321,7 +321,7 @@ var Render = (function () {
   }
 
   function slideHTML(s, theme, opts) {
-    var edit = !!(opts && opts.edit), play = !!(opts && opts.play), eo = { deck: opts && opts.deck, index: opts && opts.index };
+    var edit = !!(opts && opts.edit), play = !!(opts && opts.play), eo = { deck: opts && opts.deck, index: opts && opts.index, theme: theme, bg: s.bg };
     var sh = HOOKS.slide.length ? runHooks('slide', s, { edit: edit, play: play, deck: eo.deck, index: eo.index }) : null;
     var bg = (s.bg ? 'background-color:' + esc(Model.css(s.bg)) + ';' : '') + (s.bgImage ? 'background-image:url(' + esc(s.bgImage) + ');' : '');
     var sst = bg + (sh && sh.style ? sh.style.replace(/^;/, '') + ';' : '');

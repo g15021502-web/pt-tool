@@ -221,7 +221,7 @@ var Editor = (function () {
     }
     function redrawEl(e) {
       var n = node(e.id); if (!n) return;
-      var t = document.createElement('div'); t.innerHTML = Render.elHTML(e, true, false, { deck: deck, index: cur });
+      var t = document.createElement('div'); t.innerHTML = Render.elHTML(e, true, false, { deck: deck, index: cur, theme: deck.theme, bg: slide().bg });
       if (t.firstChild) n.replaceWith(t.firstChild); else n.remove();
     }
     function drawOverlay(guides, marq) {
@@ -307,7 +307,7 @@ var Editor = (function () {
     function insert(e, edit) {
       if (editingId) endEdit();
       push(); placeFree(e); els().push(e); sel = [e.id];
-      var t = document.createElement('div'); t.innerHTML = Render.elHTML(e, true, false, { deck: deck, index: cur });
+      var t = document.createElement('div'); t.innerHTML = Render.elHTML(e, true, false, { deck: deck, index: cur, theme: deck.theme, bg: slide().bg });
       if (t.firstChild) $('.slide', canvas).appendChild(t.firstChild);
       changed(); drawOverlay(); drawPanel(); syncToolbar();
       if (edit) beginEdit(e.id);

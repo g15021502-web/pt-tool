@@ -310,6 +310,235 @@ module.exports = function (t, lib) {
     await p.click('dialog.chart-dlg button[value=cancel]');
   });
 
+  /* ---------- 디자인 기준: 자료 그래픽 대비 3:1, 글자 28px 이상 ---------- */
+  var THEMES8 = ['light', 'dark', 'paper', 'public', 'navy', 'gov', 'data', 'calm'];
+  var KINDS5 = ['bar', 'hbar', 'stack', 'line', 'donut'];
+  // 시험 안에서 직접 쓰는 WCAG 대비 계산과 한 차트 검사(브라우저 안에서 실행)
+  function inPage() {
+    window.__cx = {
+      lum: function (c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; },
+      ratio: function (a, b) { var x = __cx.lum(a), y = __cx.lum(b); if (x < y) { var t = x; x = y; y = t; } return (x + 0.05) / (y + 0.05); },
+      rgb: function (s) { var m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(s || ''); return m ? [+m[1], +m[2], +m[3]] : null; },
+      // 슬라이드에 그린 차트의 자료 그래픽 색(바탕과 섞은 보이는 색)을 모은다
+      paints: function (root, bg) {
+        var out = [];
+        [].slice.call(root.querySelectorAll('rect.cb,path.cs,path.ln,.mk,.lg')).forEach(function (el) {
+          var cs = getComputedStyle(el), f = __cx.rgb(cs.fill), st = __cx.rgb(cs.stroke), sw = parseFloat(cs.strokeWidth) || 0;
+          var fo = parseFloat(cs.fillOpacity), so = parseFloat(cs.strokeOpacity), op = parseFloat(cs.opacity);
+          fo = (isFinite(fo) ? fo : 1) * (isFinite(op) ? op : 1); so = (isFinite(so) ? so : 1) * (isFinite(op) ? op : 1);
+          var mix = function (c, a) { return [0, 1, 2].map(function (i) { return c[i] * a + bg[i] * (1 - a); }); };
+          var same = function (a, b) { return a && b && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 2; };
+          var cls = el.getAttribute('class') || '';
+          if (f && el.tagName !== 'line' && cs.fill !== 'none' && !(same(f, bg) && st && sw > 0)) out.push({ el: el, cls: cls, kind: 'fill', c: mix(f, fo) });
+          if (st && sw > 0 && cs.stroke !== 'none' && !/\bcs\b/.test(cls)) out.push({ el: el, cls: cls, kind: 'stroke', c: mix(st, so) });
+        });
+        return out;
+      },
+      fill: function (el) { var cs = getComputedStyle(el), f = __cx.rgb(el.tagName === 'path' && el.classList.contains('ln') ? cs.stroke : cs.fill), o = parseFloat(el.tagName === 'path' && el.classList.contains('ln') ? cs.strokeOpacity : cs.fillOpacity); return f ? f.join(',') + '/' + (isFinite(o) ? o : 1) : ''; }
+    };
+  }
+  function makeData(kind, nS, extra) {
+    var cats = ['가', '나', '다', '라', '마'], series = [];
+    for (var i = 0; i < nS; i++) series.push({ name: '계열 ' + (i + 1), vals: cats.map(function (_, j) { return 12 + ((i * 7 + j * 11) % 40); }) });
+    return Object.assign({ kind: kind, cats: cats, series: series }, extra || {});
+  }
+
+  t.test('디자인 기준 1: 자료 그래픽은 바탕과 대비 3:1 이상(색 조합 8종, 종류 5가지, 강조, 계열 1·3·5·8개)', async function (env) {
+    var p = env.page;
+    await p.evaluate(inPage);
+    var res = await p.evaluate(function (a) {
+      var bad = [], min = {}, n = 0;
+      a.themes.forEach(function (th) {
+        a.kinds.forEach(function (kind) {
+          [1, 3, 5, 8].forEach(function (nS) {
+            ['none', 'cat', 'ser'].forEach(function (hi) {
+              if (hi === 'ser' && (nS < 2 || kind === 'donut')) return;
+              var opt = { title: '제목', unit: '명', grid: true, legend: kind === 'line' ? 'on' : 'auto' };
+              if (hi === 'cat') opt.hiCat = 1; if (hi === 'ser') opt.hiSer = 1;
+              var cats = ['가', '나', '다', '라', '마'], series = [];
+              for (var i = 0; i < nS; i++) series.push({ name: '계열 ' + (i + 1), vals: cats.map(function (_, j) { return 12 + ((i * 7 + j * 11) % 40); }) });
+              var e = Model.cleanEl({ id: 'abcd1234', type: 'chart', x: 100, y: 100, w: 1400, h: 760, kind: kind, cats: cats, series: series, opt: opt });
+              var host = document.createElement('div');
+              host.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+              host.innerHTML = Render.slideHTML({ els: [e] }, th, { deck: { theme: th, slides: [] }, index: 0 });
+              document.body.appendChild(host);
+              var bg = __cx.rgb(getComputedStyle(host.querySelector('.slide')).backgroundColor);
+              __cx.paints(host, bg).forEach(function (q) {
+                var r = __cx.ratio(q.c, bg), key = th;
+                if (!(key in min) || r < min[key].r) min[key] = { r: Math.round(r * 100) / 100, at: kind + '/' + nS + '/' + hi + '/' + q.cls };
+                if (r < 3) bad.push(th + '/' + kind + '/' + nS + '/' + hi + '/' + q.cls + ' ' + r.toFixed(2));
+                n++;
+              });
+              host.remove();
+            });
+          });
+        });
+      });
+      return { bad: bad.slice(0, 12), nbad: bad.length, n: n, min: min };
+    }, { themes: THEMES8, kinds: KINDS5 });
+    console.log('        가장 낮은 대비: ' + JSON.stringify(res.min));
+    assert(res.n > 1000, '검사한 그래픽 수 ' + res.n);
+    eq(res.nbad, 0, '3:1 미만 ' + res.nbad + '건: ' + res.bad.join(' | '));
+  });
+
+  t.test('디자인 기준 1: 바꾼 색(deck.colors)·장 바탕색에서도 3:1, 알 수 없는 색은 섞지 않고 원색', async function (env) {
+    var p = env.page;
+    await p.evaluate(inPage);
+    var res = await p.evaluate(function () {
+      var bad = [], plain = null, ratios = [];
+      var colors = [{ bg: '#fff7d6', primary: '#7a1f1f', muted: '#6b5b00' }, { bg: '#101010', primary: '#33aa55', muted: '#888888', ink: '#eeeeee' }];
+      colors.forEach(function (cl, ci) {
+        ['bar', 'stack', 'line', 'donut'].forEach(function (kind) {
+          var e = Model.cleanEl({ id: 'abcd1234', type: 'chart', x: 100, y: 100, w: 1400, h: 760, kind: kind, cats: ['가', '나', '다', '라'], series: [1, 2, 3, 4].map(function (i) { return { name: 's' + i, vals: [10 * i, 20, 15 + i, 30 - i] }; }), opt: { hiCat: ci } });
+          var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+          host.innerHTML = Render.slideHTML({ els: [e] }, 'light', { deck: { theme: 'light', colors: cl, slides: [] }, index: 0 });
+          document.body.appendChild(host);
+          var bg = __cx.rgb(getComputedStyle(host.querySelector('.slide')).backgroundColor);
+          __cx.paints(host, bg).forEach(function (q) { var r = __cx.ratio(q.c, bg); ratios.push(r); if (r < 3) bad.push(ci + '/' + kind + '/' + q.cls + ' ' + r.toFixed(2)); });
+          host.remove();
+        });
+      });
+      // 장 바탕색을 바꾼 경우(어두운 색)
+      var e2 = Model.cleanEl({ id: 'abcd1235', type: 'chart', x: 100, y: 100, w: 1400, h: 760, kind: 'stack', cats: ['가', '나'], series: [1, 2, 3].map(function (i) { return { name: 's' + i, vals: [10 * i, 20] }; }), opt: {} });
+      var h2 = document.createElement('div'); h2.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+      h2.innerHTML = Render.slideHTML({ els: [e2], bg: '#202830' }, 'light', { deck: { theme: 'light', slides: [] }, index: 0 });
+      document.body.appendChild(h2);
+      var bg2 = __cx.rgb(getComputedStyle(h2.querySelector('.slide')).backgroundColor);
+      __cx.paints(h2, bg2).forEach(function (q) { var r = __cx.ratio(q.c, bg2); if (r < 3) bad.push('slidebg/' + q.cls + ' ' + r.toFixed(2)); });
+      h2.remove();
+      // 색 이름·짧은 색(#rgb)이 섞여 들어와도 오류 없이 그려진다
+      var s1 = Render.chartSVG({ kind: 'stack', w: 800, h: 500, cats: ['a', 'b'], series: [{ name: 'x', vals: [1, 2] }, { name: 'y', vals: [2, 1] }] }, { primary: 'blue', muted: '#888', bg: 'white', ink: '#000', accent: 'red', line: '#ddd', soft: '#eee' });
+      var s2 = Render.chartSVG({ kind: 'bar', w: 800, h: 500, cats: ['a', 'b'], series: [{ name: 'x', vals: [1, 2] }], opt: { hiCat: 0 } }, { primary: '#036', muted: '#789', bg: '#fff', ink: '#000', accent: '#c30', line: '#ddd', soft: '#eee' });
+      plain = { named: !/NaN|undefined/.test(s1) && /blue|var\(/.test(s1), short: !/NaN|undefined|var\(/.test(s2) };
+      return { bad: bad, plain: plain };
+    });
+    eq(res.bad, [], '3:1 미만');
+    assert(res.plain.named && res.plain.short, '색 이름·짧은 색 처리 ' + JSON.stringify(res.plain));
+  });
+
+  t.test('디자인 기준 1: 누적 막대 안의 글자는 채움색 위에서 4.5:1 이상', async function (env) {
+    var p = env.page;
+    await p.evaluate(inPage);
+    var res = await p.evaluate(function (themes) {
+      var bad = [], n = 0;
+      themes.forEach(function (th) {
+        [0, 1].forEach(function (hc) {
+          var e = Model.cleanEl({ id: 'abcd1234', type: 'chart', x: 100, y: 100, w: 1400, h: 760, kind: 'stack', cats: ['가', '나', '다'], series: [1, 2, 3, 4, 5, 6, 7, 8].map(function (i) { return { name: 's' + i, vals: [30 + i, 40, 35] }; }), opt: hc ? { hiCat: 1 } : {} });
+          var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+          host.innerHTML = Render.slideHTML({ els: [e] }, th, { deck: { theme: th, slides: [] }, index: 0 });
+          document.body.appendChild(host);
+          var bg = __cx.rgb(getComputedStyle(host.querySelector('.slide')).backgroundColor);
+          var rects = [].slice.call(host.querySelectorAll('rect.cb')), texts = [].slice.call(host.querySelectorAll('text.cv'));
+          texts.forEach(function (tx) {
+            var tb = tx.getBBox(), cx = tb.x + tb.width / 2, cy = tb.y + tb.height / 2;
+            var r = rects.filter(function (q) { var x = +q.getAttribute('x'), y = +q.getAttribute('y'), w = +q.getAttribute('width'), h = +q.getAttribute('height'); return cx >= x && cx <= x + w && cy >= y && cy <= y + h; })[0];
+            if (!r) return;
+            var fc = __cx.rgb(getComputedStyle(r).fill), tc = __cx.rgb(getComputedStyle(tx).fill), q = __cx.ratio(fc, tc);
+            n++; if (q < 4.5) bad.push(th + '/' + hc + '/' + r.dataset.s + ' ' + q.toFixed(2));
+          });
+          host.remove();
+        });
+      });
+      return { bad: bad.slice(0, 10), n: n };
+    }, THEMES8);
+    assert(res.n > 100, '검사한 안쪽 글자 수 ' + res.n);
+    eq(res.bad, [], '4.5:1 미만');
+  });
+
+  t.test('디자인 기준 2: 차트 안 모든 글자는 28px 이상(글자 크기 24, 큰 글자 포함)', async function (env) {
+    var p = env.page;
+    var res = await p.evaluate(function (a) {
+      var small = [], n = 0;
+      [24, 28, 40].forEach(function (fs) {
+        a.kinds.forEach(function (kind) {
+          [1, 3].forEach(function (nS) {
+            [{ w: 1280, h: 680 }, { w: 600, h: 400 }, { w: 1600, h: 800 }].forEach(function (sz) {
+              var cats = ['가', '나', '다', '라'], series = [];
+              for (var i = 0; i < nS; i++) series.push({ name: '계열 ' + (i + 1), vals: [10 + i, 25, 18, 32] });
+              var svg = Render.chartSVG({ kind: kind, w: sz.w, h: sz.h, cats: cats, series: series, opt: { fs: fs, title: '제목', unit: '명', src: '출처 글', grid: true, legend: 'on', hiCat: 1 } }, { primary: '#1f5fad', accent: '#c2410c', ink: '#16202a', muted: '#55606b', line: '#d5dbe1', soft: '#eef1f4', bg: '#ffffff' });
+              var d = new DOMParser().parseFromString(svg, 'image/svg+xml');
+              [].slice.call(d.querySelectorAll('text')).forEach(function (tx) {
+                n++; var v = parseFloat(tx.getAttribute('font-size'));
+                if (!(v >= 28)) small.push(fs + '/' + kind + '/' + nS + '/' + sz.w + ' ' + v + ' ' + tx.textContent);
+              });
+            });
+          });
+        });
+      });
+      return { small: small.slice(0, 10), n: small.length, total: n };
+    }, { kinds: KINDS5 });
+    assert(res.total > 500, '검사한 글자 수 ' + res.total);
+    eq(res.n, 0, '28px 미만 ' + res.n + '건: ' + res.small.join(' | '));
+  });
+
+  t.test('디자인 기준: 이웃한 계열·조각은 보이는 색이 서로 다르다', async function (env) {
+    var p = env.page;
+    await p.evaluate(inPage);
+    var res = await p.evaluate(function (a) {
+      var bad = [], n = 0;
+      a.themes.forEach(function (th) {
+        a.kinds.forEach(function (kind) {
+          [2, 3, 5, 8].forEach(function (nS) {
+            ['none', 'cat', 'ser'].forEach(function (hi) {
+              if (kind === 'donut' && nS !== 2) return;
+              var cats = ['가', '나', '다', '라', '마', '바', '사', '아', '자'], ns = kind === 'donut' ? 1 : nS, series = [];
+              for (var i = 0; i < ns; i++) series.push({ name: '계열 ' + (i + 1), vals: cats.map(function (_, j) { return 12 + ((i * 7 + j * 11) % 40); }) });
+              var opt = {}; if (hi === 'cat') opt.hiCat = 1; if (hi === 'ser') { if (ns < 2) return; opt.hiSer = 1; }
+              var e = Model.cleanEl({ id: 'abcd1234', type: 'chart', x: 100, y: 100, w: 1400, h: 760, kind: kind, cats: kind === 'donut' ? cats : cats.slice(0, 4), series: series, opt: opt });
+              var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+              host.innerHTML = Render.slideHTML({ els: [e] }, th, { deck: { theme: th, slides: [] }, index: 0 });
+              document.body.appendChild(host);
+              var seq = [];
+              if (kind === 'donut') seq = [].slice.call(host.querySelectorAll('path.cs')).map(function (x) { return [__cx.fill(x)]; });
+              else if (kind === 'line') seq = [[].slice.call(host.querySelectorAll('path.ln')).map(__cx.fill)];
+              else { var cs = {}; [].slice.call(host.querySelectorAll('rect.cb')).forEach(function (x) { (cs[x.dataset.i] = cs[x.dataset.i] || [])[+x.dataset.s] = __cx.fill(x); }); seq = Object.keys(cs).map(function (k) { return cs[k]; }); }
+              if (kind === 'donut') { var all = seq.map(function (x) { return x[0]; }); seq = [all]; }
+              seq.forEach(function (arr) { for (var i = 1; i < arr.length; i++) { n++; if (arr[i] === arr[i - 1]) bad.push(th + '/' + kind + '/' + nS + '/' + hi + '/' + i); } });
+              host.remove();
+            });
+          });
+        });
+      });
+      return { bad: bad.slice(0, 12), nbad: bad.length, n: n };
+    }, { themes: THEMES8, kinds: KINDS5 });
+    assert(res.n > 500, '비교한 쌍 ' + res.n);
+    eq(res.nbad, 0, '같은 색 ' + res.nbad + '건: ' + res.bad.join(' | '));
+  });
+
+  t.test('작은 차트(600×400)와 큰 차트(1600×800): 글자가 상자 밖으로 나가지 않고 서로 겹치지 않는다', async function (env) {
+    var p = env.page;
+    var res = await p.evaluate(function (kinds) {
+      var out = [], n = 0;
+      var inter = function (a, b) { var w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x), h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y); return w > 2 && h > 6; };
+      [{ w: 600, h: 400 }, { w: 1600, h: 800 }].forEach(function (sz) {
+        kinds.forEach(function (kind) {
+          [{ fs: 24, many: false, extra: false }, { fs: 28, many: true, extra: true }, { fs: 40, many: false, extra: false }].forEach(function (v) {
+            var cats = v.many ? ['첫째 항목', '둘째 항목', '셋째 항목', '넷째 항목', '다섯째 항목', '여섯째 항목'] : ['가', '나', '다', '라'];
+            var ns = kind === 'donut' ? 1 : (v.many ? 3 : 2), series = [];
+            for (var i = 0; i < ns; i++) series.push({ name: '계열 ' + (i + 1), vals: cats.map(function (_, j) { return 20 + ((i * 7 + j * 13) % 60); }) });
+            var opt = { fs: v.fs }; if (v.extra) { opt.title = '차트 제목'; opt.unit = '명'; opt.src = '출처 글'; opt.grid = true; }
+            var e = Model.cleanEl({ id: 'abcd1234', type: 'chart', x: 0, y: 0, w: sz.w, h: sz.h, kind: kind, cats: cats, series: series, opt: opt });
+            var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:' + sz.w + 'px;height:' + sz.h + 'px';
+            host.innerHTML = Render.chartSVG(e, { primary: '#1f5fad', accent: '#c2410c', ink: '#16202a', muted: '#55606b', line: '#d5dbe1', soft: '#eef1f4', bg: '#ffffff' });
+            document.body.appendChild(host);
+            var svg = host.querySelector('svg'); svg.setAttribute('width', sz.w); svg.setAttribute('height', sz.h);
+            var tx = [].slice.call(svg.querySelectorAll('text')), bb = tx.map(function (x) { return x.getBBox(); });
+            var tag = sz.w + '/' + kind + '/fs' + v.fs + (v.many ? '/many' : '');
+            bb.forEach(function (b, i) {
+              n++;
+              if (b.x < -1 || b.y < -1 || b.x + b.width > sz.w + 1 || b.y + b.height > sz.h + 1) out.push('밖 ' + tag + ' ' + tx[i].textContent + ' ' + [b.x, b.y, b.width, b.height].map(Math.round).join(','));
+              for (var j = 0; j < i; j++) if (inter(b, bb[j])) out.push('겹침 ' + tag + ' ' + tx[i].textContent + ' ~ ' + tx[j].textContent);
+            });
+            host.remove();
+          });
+        });
+      });
+      return { out: out, n: n };
+    }, KINDS5);
+    assert(res.n > 300, '검사한 글자 수 ' + res.n);
+    eq(res.out.slice(0, 15), [], '문제 ' + res.out.length + '건');
+  });
+
   t.test('화면 확인용 캡처', async function (env) {
     var p = env.page, fs = require('fs'), dir = '/tmp/claude-0/s/069951259565/scratchpad/shots/chart/';
     try { fs.mkdirSync(dir, { recursive: true }); } catch (x) {}

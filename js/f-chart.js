@@ -115,41 +115,105 @@
     return '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="' + stroke + '" stroke-width="' + sw + '"' +
       (o.op != null ? ' stroke-opacity="' + o.op + '"' : '') + (o.dash ? ' stroke-dasharray="' + o.dash + '"' : '') + (o.cls ? ' class="' + o.cls + '"' : '') + '/>';
   }
-  var PAL = [{ c: 'primary', o: 1 }, { c: 'muted', o: 0.6 }, { c: 'primary', o: 0.5 }, { c: 'muted', o: 0.35 }, { c: 'primary', o: 0.3 }, { c: 'muted', o: 0.85 }, { c: 'ink', o: 0.7 }, { c: 'muted', o: 0.2 }];
-  var GRAYS = [0.55, 0.38, 0.7, 0.28, 0.46, 0.2, 0.62];
+  /* 색 단계: 자료 그래픽(막대·조각·선·표식·범례 네모)은 바탕과 3:1 이상이어야 한다.
+     불투명도 고정값 대신, 바탕색과 섞어서 "바탕과의 대비가 목표가 되는 색"을 계산한다.
+     한 단계 = [테마 색 이름, 세기 f]. f=0은 3:1을 겨우 넘는 가장 옅은 색, f=1은 섞지 않은 원색. */
+  var MIN_CR = 3.2;     // 3:1에 여유를 둔 값(글자 크기 반올림 등으로 떨어지지 않게)
+  var LV = [['primary', 1], ['muted', 0], ['primary', 0.1], ['muted', 0.6], ['primary', 0.5], ['ink', 0.25], ['muted', 1], ['ink', 0.6]];
+  var GR = [0.2, 0, 0.35, 0.1, 0.275, 0.45, 0.15];    // 강조가 있을 때 나머지의 무채색 단계(강조색보다 늘 옅다)
+  var DIM = 0.3;        // 항목 강조 때 강조 아닌 항목: 세기를 이만큼으로 줄임
+  function hexOf(c) {
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c == null ? '' : c).trim());
+    if (!m) return null;
+    var h = m[1].toLowerCase();
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    return h;
+  }
+  function rgbOf(h) { return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; }
+  function hexFrom(rgb) { return '#' + rgb.map(function (v) { v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? '0' : '') + v.toString(16); }).join(''); }
+  function lumOf(rgb) {
+    var v = rgb.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  }
+  function ratio(a, b) { var x = lumOf(a), y = lumOf(b); if (x < y) { var t = x; x = y; y = t; } return (x + 0.05) / (y + 0.05); }
+  function mixTo(a, b, t) { return [a[0] * t + b[0] * (1 - t), a[1] * t + b[1] * (1 - t), a[2] * t + b[2] * (1 - t)]; }   // t = a의 몫
+  // 일곱 색이 모두 #rrggbb 로 정해져 있을 때만 계산할 수 있다(아니면 null → 섞지 않고 원색)
+  function numColors(c) {
+    var k = {}, ok = true;
+    ['primary', 'accent', 'ink', 'muted', 'line', 'soft', 'bg'].forEach(function (n) { var h = hexOf(c && c[n]); if (h) k[n] = rgbOf(h); else ok = false; });
+    return ok ? k : null;
+  }
   var DASH = ['', '16 9', '3 9', '18 7 3 7', '30 9', '3 4', '10 6 3 6 3 6', '22 6'];
   var MARK = ['circle', 'square', 'triangle', 'diamond', 'cross', 'ring', 'tridown', 'plus'];
   function marker(m, x, y, r, fill, C, op) {
-    var f = ' fill="' + fill + '"' + (op < 1 ? ' fill-opacity="' + op + '"' : '');
+    var f = ' class="mk" fill="' + fill + '"' + (op < 1 ? ' fill-opacity="' + op + '"' : '');
     x = r1(x); y = r1(y);
     switch (m) {
       case 'square': return '<rect x="' + r1(x - r) + '" y="' + r1(y - r) + '" width="' + r1(2 * r) + '" height="' + r1(2 * r) + '"' + f + '/>';
       case 'triangle': return '<path d="M' + x + ' ' + r1(y - r * 1.15) + ' L' + r1(x + r * 1.1) + ' ' + r1(y + r * 0.9) + ' L' + r1(x - r * 1.1) + ' ' + r1(y + r * 0.9) + ' Z"' + f + '/>';
       case 'tridown': return '<path d="M' + x + ' ' + r1(y + r * 1.15) + ' L' + r1(x + r * 1.1) + ' ' + r1(y - r * 0.9) + ' L' + r1(x - r * 1.1) + ' ' + r1(y - r * 0.9) + ' Z"' + f + '/>';
       case 'diamond': return '<path d="M' + x + ' ' + r1(y - r * 1.3) + ' L' + r1(x + r * 1.3) + ' ' + y + ' L' + x + ' ' + r1(y + r * 1.3) + ' L' + r1(x - r * 1.3) + ' ' + y + ' Z"' + f + '/>';
-      case 'cross': return '<path d="M' + r1(x - r) + ' ' + r1(y - r) + ' L' + r1(x + r) + ' ' + r1(y + r) + ' M' + r1(x + r) + ' ' + r1(y - r) + ' L' + r1(x - r) + ' ' + r1(y + r) + '" stroke="' + fill + '" stroke-width="3.5" fill="none"/>';
-      case 'plus': return '<path d="M' + x + ' ' + r1(y - r * 1.2) + ' L' + x + ' ' + r1(y + r * 1.2) + ' M' + r1(x - r * 1.2) + ' ' + y + ' L' + r1(x + r * 1.2) + ' ' + y + '" stroke="' + fill + '" stroke-width="3.5" fill="none"/>';
-      case 'ring': return '<circle cx="' + x + '" cy="' + y + '" r="' + r1(r * 0.85) + '" fill="' + C.bg + '" stroke="' + fill + '" stroke-width="3.5"/>';
+      case 'cross': return '<path d="M' + r1(x - r) + ' ' + r1(y - r) + ' L' + r1(x + r) + ' ' + r1(y + r) + ' M' + r1(x + r) + ' ' + r1(y - r) + ' L' + r1(x - r) + ' ' + r1(y + r) + '" class="mk" stroke="' + fill + '" stroke-width="3.5" fill="none"/>';
+      case 'plus': return '<path d="M' + x + ' ' + r1(y - r * 1.2) + ' L' + x + ' ' + r1(y + r * 1.2) + ' M' + r1(x - r * 1.2) + ' ' + y + ' L' + r1(x + r * 1.2) + ' ' + y + '" class="mk" stroke="' + fill + '" stroke-width="3.5" fill="none"/>';
+      case 'ring': return '<circle class="mk" cx="' + x + '" cy="' + y + '" r="' + r1(r * 0.85) + '" fill="' + C.bg + '" stroke="' + fill + '" stroke-width="3.5"/>';
       default: return '<circle cx="' + x + '" cy="' + y + '" r="' + r1(r) + '"' + f + '/>';
     }
   }
 
   /* ---------- 차트 한 장을 SVG 문자열로 ---------- */
   // C: 실제 색 값 또는 var(--…) 문자열. 요소 크기(e.w × e.h)를 그대로 viewBox로 쓴다.
-  function build(raw, C) {
+  // K: C의 실제 색(#rrggbb → 숫자). 없으면 색을 섞지 않고 원색을 쓴다.
+  function build(raw, C, K) {
     var d = cleanData(raw), kind = d.kind, cats = d.cats, S = d.series, op = d.opt, n = cats.length, nS = S.length;
     var W = Math.round(numOr(raw && raw.w, 1280, 40, 8000)), H = Math.round(numOr(raw && raw.h, 680, 40, 8000));
-    var fs = op.fs, small = Math.max(24, Math.round(fs * 0.82)), pad = Math.round(Math.max(8, fs * 0.3));
+    // 글자는 어떤 것도 28px보다 작게 그리지 않는다(자료의 opt.fs는 24까지 허용하지만 그리는 크기만 28 이상)
+    var fs = Math.max(28, op.fs), small = Math.max(28, Math.round(fs * 0.82)), pad = Math.round(Math.max(8, fs * 0.3));
     var o = [], top = pad, bot = H - pad, left = pad, right = W - pad;
 
     function val(si, ci) { return S[si].vals[ci]; }
-    function serStyle(si) {
-      if (op.hiSer >= 0 && op.hiSer < nS) {
-        if (si === op.hiSer) return { c: C.accent, o: 1, on: C.bg };
-        return { c: C.muted, o: GRAYS[(si < op.hiSer ? si : si - 1) % GRAYS.length], on: C.ink };
+    // 채움색 위 글자색: 대비가 큰 쪽(바탕색 또는 글자색)
+    function onOf(rgb) { return ratio(rgb, K.ink) >= ratio(rgb, K.bg) ? 'ink' : 'bg'; }
+    // 한 단계의 색: 테마 색 key를 바탕과 섞어 "대비 = 3.2 + f × (원색 대비 − 3.2)"가 되게 한다.
+    // inside: 막대 안에 글자가 들어가면, 그 글자가 4.5:1이 되는 색만 고른다.
+    function shade(key, f, inside) {
+      var full = { c: C[key], o: 1, on: key === 'ink' || key === 'muted' ? C.bg : C.ink };
+      if (!K) return { c: C[key], o: 1, on: key === 'ink' || key === 'muted' ? C.bg : C.ink };
+      var base = K[key], top = ratio(base, K.bg);
+      if (top < MIN_CR) {                            // 장 바탕이 테마와 달라 이 색이 안 보이면, 바탕과 가장 대비가 큰 테마 색으로
+        ['primary', 'accent', 'ink', 'muted', 'line', 'soft'].forEach(function (n) { if (ratio(K[n], K.bg) > top) { top = ratio(K[n], K.bg); base = K[n]; key = n; } });
+        full = { c: C[key], o: 1, on: full.on };
       }
-      var p = PAL[si % PAL.length];
-      return { c: C[p.c], o: p.o, on: p.o >= 0.7 && p.c !== 'muted' ? C.bg : C.ink };
+      full.on = C[onOf(base)];
+      if (f >= 1 || top <= MIN_CR) return full;
+      function at(target) {                          // 목표 대비를 처음 넘는 섞음 비율(#rrggbb 로 반올림한 색 기준)
+        for (var t = 0; t <= 1.0001; t += 0.01) { var m = mixTo(base, K.bg, t).map(Math.round); if (ratio(m, K.bg) >= target) return m; }
+        return base;
+      }
+      function good(m) { return !inside || ratio(m, K[onOf(m)]) >= 4.55; }
+      var target = MIN_CR + Math.max(0, f) * (top - MIN_CR), m = at(target), tg;
+      if (!good(m)) {                                // 글자가 안 읽히는 중간 색: 가까운 쪽(옅게 → 진하게)으로 옮긴다
+        for (tg = target; tg >= MIN_CR - 0.001 && !good(m); tg -= 0.05) m = at(tg);
+        for (tg = target; !good(m) && tg <= top; tg += 0.05) m = at(tg);
+      }
+      return { c: hexFrom(m), o: 1, on: C[onOf(m)] };
+    }
+    var inside = kind === 'stack' && op.labels;
+    function rawSer(si, dim, up) {
+      if (op.hiSer >= 0 && op.hiSer < nS) {
+        if (si === op.hiSer) return shade('accent', dim ? DIM : 1, inside);
+        return shade('muted', Math.min(1, GR[(si < op.hiSer ? si : si - 1) % GR.length] * (dim ? DIM : 1) + up), inside);
+      }
+      var l = LV[si % LV.length];
+      return shade(l[0], Math.min(1, (dim ? l[1] * DIM : l[1]) + up), inside);
+    }
+    // 이웃한 계열이 같은 색이 되면(막대 안 글자 때문에 색을 옮긴 경우 등) 세기를 조금씩 올려 구분한다
+    var serMemo = {};
+    function serStyle(si, dim) {
+      var key = si + (dim ? 'd' : ''), st;
+      if (serMemo[key]) return serMemo[key];
+      st = rawSer(si, dim, 0);
+      if (si > 0) { var prev = serStyle(si - 1, dim); for (var k = 1; k <= 8 && st.c === prev.c; k++) st = rawSer(si, dim, k * 0.08); }
+      return (serMemo[key] = st);
     }
     function sortKey(ci) {
       if (nS > 1) { var t = 0; S.forEach(function (s) { if (s.vals[ci] != null) t += s.vals[ci]; }); return t; }
@@ -175,10 +239,10 @@
         if (lx + w > right && lx > left) { lx = left; ly += rh; }
         var cy = ly + rh / 2 - 2;
         if (kind === 'line') {
-          o.push(ln(lx, cy, lx + 36, cy, st.c, 4.5, { op: st.o, dash: DASH[si % DASH.length] }) + marker(MARK[si % MARK.length], lx + 18, cy, 6, st.c, C, st.o));
+          o.push(ln(lx, cy, lx + 36, cy, st.c, 4.5, { op: st.o, dash: DASH[si % DASH.length], cls: 'lg' }) + marker(MARK[si % MARK.length], lx + 18, cy, 6, st.c, C, st.o));
           o.push(tx(s.name, lx + 44, cy + small * 0.35, small, C.ink));
         } else {
-          o.push('<rect x="' + r1(lx) + '" y="' + r1(cy - sq / 2) + '" width="' + sq + '" height="' + sq + '" fill="' + st.c + '"' + (st.o < 1 ? ' fill-opacity="' + st.o + '"' : '') + '/>');
+          o.push('<rect class="lg" x="' + r1(lx) + '" y="' + r1(cy - sq / 2) + '" width="' + sq + '" height="' + sq + '" fill="' + st.c + '"/>');
           o.push(tx(s.name, lx + sq + 8, cy + small * 0.35, small, C.ink));
         }
         lx += w;
@@ -189,12 +253,10 @@
 
     function stdColor(ci, si) { // 막대 하나의 색
       if (nS === 1 && kind !== 'stack') {
-        if (op.hiCat >= 0) return ci === op.hiCat ? { c: C.accent, o: 1, on: C.bg } : { c: C.muted, o: 0.45, on: C.ink };
-        return { c: C.primary, o: 1, on: C.bg };
+        if (op.hiCat >= 0) return ci === op.hiCat ? shade('accent', 1) : shade('muted', 0.1);
+        return shade('primary', 1);
       }
-      var s = serStyle(si);
-      if (op.hiCat >= 0 && ci !== op.hiCat) return { c: s.c, o: Math.round(s.o * 40) / 100, on: C.ink };
-      return s;
+      return serStyle(si, op.hiCat >= 0 && ci !== op.hiCat);
     }
     function rect(x, y, w, h, st, ci, si) {
       return '<rect class="cb" data-i="' + ci + '" data-s="' + si + '" x="' + r1(x) + '" y="' + r1(y) + '" width="' + r1(Math.max(0, w)) + '" height="' + r1(Math.max(0, h)) + '" fill="' + st.c + '"' + (st.o < 1 ? ' fill-opacity="' + st.o + '"' : '') + '/>';
@@ -239,9 +301,10 @@
       var labH = op.labels ? Math.round(fs * 1.3) : 6, yT = top + labH, yB = bot - cl.h - (hasNeg && op.labels ? labH : 0);
       if (yB - yT < 30) yB = yT + 30;
       function Y(v) { return yB - (v - sc.lo) / (sc.hi - sc.lo) * (yB - yT); }
-      if (op.grid) tk.forEach(function (t) {
+      var tkStep = Math.max(1, Math.ceil(small * 1.25 / Math.max(1, (yB - yT) / sc.n)));   // 눈금 글자가 겹치면 하나씩 건너뜀
+      if (op.grid) tk.forEach(function (t, i) {
         o.push(ln(x0, Y(t), x1, Y(t), C.line, 1.5, { cls: 'gl' }));
-        o.push(tx(tickText(t, sc), x0 - 8, Y(t) + small * 0.35, small, C.muted, { a: 'end' }));
+        if (i % tkStep === 0) o.push(tx(tickText(t, sc), x0 - 8, Y(t) + small * 0.35, small, C.muted, { a: 'end' }));
       });
       var bars = [];
       ord.forEach(function (ci, p) {
@@ -292,9 +355,11 @@
       if (x1 - x0 < 40) x1 = x0 + 40;
       var yT = top, yB = bot - gh, rowH = (yB - yT) / n, step = rowH >= fs * 1.2 ? 1 : Math.ceil(fs * 1.25 / rowH);
       function X(v) { return x0 + (v - sc.lo) / (sc.hi - sc.lo) * (x1 - x0); }
-      if (op.grid) ticksOf(sc).forEach(function (t) {
+      var tkW = 0; ticksOf(sc).forEach(function (t) { tkW = Math.max(tkW, tw(tickText(t, sc), small)); });
+      var tkStep = Math.max(1, Math.ceil((tkW + 16) / Math.max(1, (x1 - x0) / sc.n)));
+      if (op.grid) ticksOf(sc).forEach(function (t, i) {
         o.push(ln(X(t), yT, X(t), yB, C.line, 1.5, { cls: 'gl' }));
-        o.push(tx(tickText(t, sc), X(t), yB + small * 1.15, small, C.muted, { a: 'middle' }));
+        if (i % tkStep === 0) o.push(tx(tickText(t, sc), X(t), yB + small * 1.15, small, C.muted, { a: 'middle' }));
       });
       var out = [];
       ord.forEach(function (ci, p) {
@@ -334,9 +399,10 @@
       if (yB - yT < 30) yB = yT + 30;
       function Y(v) { return yB - (v - sc.lo) / (sc.hi - sc.lo) * (yB - yT); }
       function PX(p) { return n === 1 ? (x0 + x1) / 2 : x0 + slot * (p + 0.5); }
-      if (op.grid) tk.forEach(function (t) {
+      var tkStep = Math.max(1, Math.ceil(small * 1.25 / Math.max(1, (yB - yT) / sc.n)));
+      if (op.grid) tk.forEach(function (t, i) {
         o.push(ln(x0, Y(t), x1, Y(t), C.line, 1.5, { cls: 'gl' }));
-        o.push(tx(tickText(t, sc), x0 - 8, Y(t) + small * 0.35, small, C.muted, { a: 'end' }));
+        if (i % tkStep === 0) o.push(tx(tickText(t, sc), x0 - 8, Y(t) + small * 0.35, small, C.muted, { a: 'end' }));
       });
       var zy = Y(Math.max(sc.lo, Math.min(0, sc.hi)));
       o.push(ln(x0, zy, x1, zy, C.line, 2, { cls: 'zero' }));
@@ -410,9 +476,9 @@
       ord.forEach(function (ci, p) {
         var v = vals[p]; if (!v) return;
         var a1 = a + v / total * Math.PI * 2, st;
-        if (op.hiCat >= 0) st = ci === op.hiCat ? { c: C.accent, o: 1 } : { c: C.muted, o: GRAYS[k % GRAYS.length] };
-        else { var q = PAL[k % PAL.length]; st = { c: C[q.c], o: q.o }; }
-        o.push('<path class="cs" data-i="' + ci + '" d="' + arc(a, a1) + '" fill="' + st.c + '"' + (st.o < 1 ? ' fill-opacity="' + st.o + '"' : '') + ' fill-rule="evenodd" stroke="' + C.bg + '" stroke-width="3"/>');
+        if (op.hiCat >= 0) st = ci === op.hiCat ? shade('accent', 1) : shade('muted', GR[k % GR.length]);
+        else { var q = LV[k % LV.length]; st = shade(q[0], q[1]); }
+        o.push('<path class="cs" data-i="' + ci + '" d="' + arc(a, a1) + '" fill="' + st.c + '"' + (st.o < 1 ? ' fill-opacity="' + st.o + '"' : '') + ' fill-rule="evenodd" stroke="' + C.bg + '" stroke-width="4"/>');
         var am = (a + a1) / 2, pe = pt(R + 14, am);
         labs.push({ ci: ci, am: am, side: Math.sin(am) >= 0 ? 1 : -1, y: pe[1], pct: v / total });
         a = a1; k++;
@@ -432,8 +498,8 @@
         });
       });
       // 가운데: 강조 조각이 있으면 그 값, 없으면 합계
-      var big = Math.min(Math.round(fs * 1.5), r0 * 0.5), sm = Math.max(24, Math.round(fs * 0.8));
-      if (r0 * 2 > sm * 3) {
+      var sm = Math.max(28, Math.round(fs * 0.8)), big = Math.max(28, Math.min(Math.round(fs * 1.5), r0 * 0.5));
+      if (r0 * 2 > sm * 4) {
         var hi = op.hiCat >= 0 && val(0, op.hiCat) > 0 ? op.hiCat : -1;
         var title = hi >= 0 ? cats[hi] : '합계', num = fnum(hi >= 0 ? val(0, hi) : total, op.digits);
         o.push(tx(fitText(title, r0 * 1.7, sm), cx, cy - big * 0.15, sm, C.muted, { a: 'middle', cls: 'dc' }));
@@ -453,7 +519,22 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(label) + '">' + o.join('') + '</svg>';
   }
 
-  Render.defType('chart', { html: function (e, edit, play) { return build(e, VAR); } });
+  // 그리는 쪽이 넘겨 주는 theme·deck·bg(장 바탕색)로 실제 색을 알아내 대비를 계산한다. 모르면 null(섞지 않음).
+  function liveColors(o) {
+    var deck = o && o.deck, th = (o && o.theme) || (deck && deck.theme) || 'light', T = Render.themeColors;
+    var base = T && Object.prototype.hasOwnProperty.call(T, th) ? T[th] : T && T.light;
+    if (!base) return null;
+    var c = {}, k;
+    for (k in base) c[k] = base[k];
+    if (deck && deck.colors && typeof deck.colors === 'object') for (k in deck.colors) if (hexOf(deck.colors[k])) c[k] = deck.colors[k];
+    var bg = o && o.bg;
+    if (typeof bg === 'string') {
+      if (/^theme:[a-z]+$/.test(bg) && hexOf(c[bg.slice(6)])) c.bg = c[bg.slice(6)];
+      else if (hexOf(bg)) c.bg = bg;
+    }
+    return numColors(c);
+  }
+  Render.defType('chart', { html: function (e, edit, play, opts) { return build(e, VAR, liveColors(opts)); } });
   // 요소 크기를 그대로 viewBox로 쓰는 독립 SVG. colors의 항목이 없으면 테마 변수(var(--primary) …)를 쓴다.
   Render.chartSVG = function (e, colors) {
     var C = {}; colors = colors || {};
@@ -461,7 +542,7 @@
       var c = colors[k];
       C[k] = typeof c === 'string' && /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|[a-zA-Z]{3,20})$/.test(c) ? c : VAR[k];
     });
-    return build(e, C);
+    return build(e, C, numColors(C));
   };
 
   /* ---------- 편집 화면 ---------- */
@@ -533,7 +614,8 @@
       }
       function preview() {
         var d = toData();
-        var C = themeColors(api);
+        var C = themeColors(api), sb = api.slide().bg;   // 장 바탕색을 바꾼 장이면 미리 보기도 그 바탕으로(대비 계산이 같아지게)
+        if (typeof sb === 'string') { var sc = /^theme:([a-z]+)$/.exec(sb); sb = sc ? C[sc[1]] : sb; if (hexOf(sb)) C.bg = sb; }
         pv.style.background = C.bg;
         pv.innerHTML = Render.chartSVG({ kind: e.kind, w: e.w, h: e.h, cats: d.cats, series: d.series, opt: e.opt }, C);
       }
@@ -621,6 +703,7 @@
         '<label class="lbl">소수 자리' + sel('digits', [[0, '없음'], [1, '1자리'], [2, '2자리'], [3, '3자리']], o.digits) + '</label></div>';
       out += '<label class="lbl">출처<input class="input" data-chart="src" maxlength="120" value="' + esc(o.src) + '"></label>';
       out += '<label class="num" style="margin-top:10px"><span>글자 크기</span><input class="input" type="number" data-chart="fs" min="24" max="80" step="2" value="' + o.fs + '"><em>px</em></label>';
+      if (o.fs < 28) out += '<p class="note">발표 화면에서 읽히도록 차트 글자는 28px보다 작게 그리지 않습니다.</p>';
       if (e.kind === 'donut' && e.series.length > 1) out += '<p class="note">도넛은 첫 번째 계열만 보여 줍니다.</p>';
       if (count > many) out += '<p class="note">' + (e.kind === 'line' ? '선이 ' : e.kind === 'donut' ? '조각이 ' : '막대가 ') + many + '개를 넘으면 읽기 어렵습니다. 줄이는 것을 권합니다.</p>';
       return out + '</div>';

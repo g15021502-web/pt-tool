@@ -2,13 +2,16 @@
    앱의 발표 화면과 내보낸 HTML 파일이 같이 쓴다. 내보낼 때 이 함수의 글자를 그대로 넣으므로
    바깥 변수를 쓰지 않는다.
    영상·소리: 장이 열리면 / 클릭 순서에 맞춰 / 직접 눌러 재생. 다른 장으로 가면 멈춘다(이어 틀기 소리는 계속).
-   opt = { n, html(i), ids[], reduce, silent(발표자 화면: 소리 없이), onchange(i, step), toast(msg) } */
+   문단별 나타나기(anim.by = 'p'): 글상자의 문단마다 클릭 한 번씩 쓰고, 뒤 효과의 단계는 그만큼 밀린다.
+   opt = { n, html(i), ids[], reduce, silent(발표자 화면: 소리 없이), onchange(i, step), toast(msg),
+           hidden[](장마다 숨김 여부, 다음·이전에서 건너뜀), auto(모든 장 자동 넘김 초), autoEach[](장마다 초), loop(끝에서 처음으로) } */
 function PtPlayer(stage, opt) {
   'use strict';
   var EASE = 'cubic-bezier(.2,0,0,1)', EASE_IO = 'cubic-bezier(.4,0,.2,1)';
-  var TRD = { none: 0, fade: 300, push: 350, wipe: 500, zoom: 350, cube: 700, flip: 500 };
+  var TRD = { none: 0, fade: 300, push: 350, wipe: 500, zoom: 350, cube: 700, flip: 500, cover: 450, uncover: 450 };
   var cur = -1, step = 0, max = 0, wrap = null, running = [], hist = [];
   var bg = null; // 다음 장에서도 이어 트는 소리 { id, a }
+  var tm = null, autoOn = true; // 자동 넘김 시계, 멈춤 여부
   var canAnim = typeof Element !== 'undefined' && !!Element.prototype.animate;
 
   function all(root, sel) { return [].slice.call(root.querySelectorAll(sel)); }
@@ -49,15 +52,27 @@ function PtPlayer(stage, opt) {
       el.classList.toggle('dim', st.dim);
       el.classList.toggle('emph-c', !!(st.emph && st.emph.t === 'color'));
       el.classList.toggle('emph-g', !!(st.emph && st.emph.t === 'grow'));
+      if (st.emph && st.emph.t === 'pulse' && animStep != null && st.emph.step === animStep) pulse(el, st.emph.d);
       var d = (st.emph || st.x || {}).d; if (d) el.style.setProperty('--ed', (opt.reduce ? 150 : d) + 'ms');
     });
+    // 문단별 나타나기: 문단마다 자기 단계에 보인다
+    all(wrap, '[data-pstep]').forEach(function (u) {
+      var ps = +u.getAttribute('data-pstep'), on = ps <= step, was = u.style.visibility !== 'hidden';
+      u.style.visibility = on ? 'visible' : 'hidden';
+      if (on && !was && animStep != null && ps === animStep) build(u, data(u.closest('.el'), 'data-anim') || undefined);
+    });
+  }
+  // 강조 「한 번 깜빡」: 켜 두는 모양이 아니라 그 단계에 한 번만 움직인다
+  function pulse(el, d) {
+    var o = getComputedStyle(el).opacity;
+    play(el, [{ opacity: o }, { opacity: '.25', offset: .4 }, { opacity: o }], { duration: opt.reduce ? 150 : Math.max(500, (d || 200) * 2), easing: EASE_IO });
   }
   // 사라지기: 움직임이 끝나면 감춘다
   function leave(el, x) {
     var base = el.style.transform || '', d = opt.reduce ? 150 : (x.d || 200);
     var end = function () { el.style.visibility = shown(el) ? 'visible' : 'hidden'; };
-    var f = x.t === 'down' && !opt.reduce
-      ? [{ opacity: getComputedStyle(el).opacity, transform: base || 'none' }, { opacity: 0, transform: ('translate(0,32px) ' + base).trim() }]
+    var f = (x.t === 'down' || x.t === 'up') && !opt.reduce
+      ? [{ opacity: getComputedStyle(el).opacity, transform: base || 'none' }, { opacity: 0, transform: ('translate(0,' + (x.t === 'up' ? -32 : 32) + 'px) ' + base).trim() }]
       : [{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }];
     var a = play(el, f, { duration: d, easing: 'cubic-bezier(.3,0,.8,.15)', fill: 'forwards' });
     if (!a) return end();
@@ -71,6 +86,7 @@ function PtPlayer(stage, opt) {
     var op0 = { opacity: 0 }, op1 = { opacity: getComputedStyle(el).opacity };
     switch (a.t) {
       case 'up': f = [{ opacity: 0, transform: tf('translate(0,32px)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
+      case 'down': f = [{ opacity: 0, transform: tf('translate(0,-32px)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
       case 'left': f = [{ opacity: 0, transform: tf('translate(-48px,0)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
       case 'right': f = [{ opacity: 0, transform: tf('translate(48px,0)') }, { opacity: op1.opacity, transform: tf('translate(0,0)') }]; break;
       case 'zoom': f = [{ opacity: 0, transform: tf('scale(.95)') }, { opacity: op1.opacity, transform: tf('scale(1)') }]; break;
@@ -147,13 +163,67 @@ function PtPlayer(stage, opt) {
     if (opt.silent) quiet(w);
     return w;
   }
+  // 글상자의 맨 위 단계 문단(줄·목록 항목)들. 줄바꿈 없이 이어진 글은 하나로 묶는다. 빈 줄은 세지 않는다
+  function units(el) {
+    var tc = el.querySelector('.tc'), out = [], run = null;
+    if (!tc) return out;
+    [].slice.call(tc.childNodes).forEach(function (n) {
+      var tag = n.nodeType === 1 ? n.tagName : '';
+      if (tag === 'UL' || tag === 'OL') {
+        run = null;
+        var last = null;
+        [].slice.call(n.childNodes).forEach(function (c) {
+          if (c.nodeType !== 1) return;
+          if (c.tagName === 'LI') { if (c.textContent.trim()) { out.push(c); last = c; } }
+          else if (last) last.appendChild(c); // 목록 안의 목록은 앞 항목에 딸림
+          else if (c.textContent.trim()) { out.push(c); last = c; }
+        });
+      } else if (tag === 'BR') run = null;
+      else if (tag === 'DIV') { run = null; if (n.textContent.trim()) out.push(n); }
+      else if (n.nodeType === 3 && !n.nodeValue.trim()) return;
+      else if (n.nodeType === 1 || n.nodeType === 3) {
+        if (!run) { run = document.createElement('div'); tc.insertBefore(run, n); out.push(run); }
+        run.appendChild(n);
+      }
+    });
+    return out;
+  }
+  // 문단별 글상자가 n문단이면 클릭을 n번 쓰므로, 이 장의 뒤쪽 단계 번호를 그만큼 민다(그린 장 안에서만 고친다)
+  function bpRemap(w) {
+    var bps = [];
+    all(w, '[data-step]').forEach(function (el) {
+      var a = data(el, 'data-anim');
+      if (!a || a.by !== 'p' || el.hasAttribute('data-hide')) return;
+      var u = units(el);
+      if (u.length > 1) bps.push({ el: el, s: +el.getAttribute('data-step') || 0, u: u });
+    });
+    if (!bps.length) return;
+    // 같은 단계에서 함께 시작하는 문단별 상자들은 문단이 가장 많은 쪽만큼만 단계를 쓴다
+    var ex = {};
+    bps.forEach(function (b) { ex[b.s] = Math.max(ex[b.s] || 0, b.u.length - 1); });
+    var sh = function (v) { var k = 0; Object.keys(ex).forEach(function (s0) { if (+s0 < v) k += ex[s0]; }); return k; };
+    var setj = function (el, k, f) { var o = data(el, k); if (o) { f(o); el.setAttribute(k, JSON.stringify(o)); } };
+    all(w, '[data-step],[data-exit],[data-emph],[data-media]').forEach(function (el) {
+      var v = el.getAttribute('data-step');
+      if (v != null) { var nv = (+v || 0) + sh(+v || 0); el.setAttribute('data-step', nv); setj(el, 'data-anim', function (o) { o.step = nv; }); }
+      setj(el, 'data-exit', function (o) { o.step += sh(o.step); });
+      setj(el, 'data-emph', function (o) { o.step += sh(o.step); });
+      setj(el, 'data-media', function (o) { if (o.pstep) o.pstep += sh(o.pstep); });
+    });
+    bps.forEach(function (b) {
+      var first = +b.el.getAttribute('data-step') || 0;
+      b.el.removeAttribute('data-step'); // 바깥 상자는 처음부터 보이고, 문단이 하나씩 나타난다
+      b.u.forEach(function (u, k) { u.setAttribute('data-pstep', first + k); u.style.visibility = 'hidden'; });
+    });
+  }
   function show(i, s, dir) {
     settle();
     var old = wrap, nw = make(i), sl = nw.firstElementChild;
     stage.appendChild(nw);
     wrap = nw; cur = i;
-    max = all(nw, '[data-step],[data-exit],[data-emph]').reduce(function (m, el) {
-      var k = el.hasAttribute('data-hide') ? 0 : +el.getAttribute('data-step') || 0, x = data(el, 'data-exit'), e = data(el, 'data-emph');
+    bpRemap(nw);
+    max = all(nw, '[data-step],[data-exit],[data-emph],[data-pstep]').reduce(function (m, el) {
+      var k = el.hasAttribute('data-hide') ? 0 : +el.getAttribute('data-step') || +el.getAttribute('data-pstep') || 0, x = data(el, 'data-exit'), e = data(el, 'data-emph');
       return Math.max(m, k, x ? x.step : 0, e ? e.step : 0);
     }, 0);
     all(nw, '[data-media]').forEach(function (el) { var md = data(el, 'data-media'); if (md && md.play === 'step') max = Math.max(max, md.pstep); });
@@ -165,11 +235,11 @@ function PtPlayer(stage, opt) {
     leaveMedia(old);
     enter(nw);
     transition(old, nw, dir, (sl && data(sl, 'data-tr')) || { t: 'fade', d: 300 });
-    if (opt.onchange) opt.onchange(cur, step, max);
+    notify();
   }
   function transition(old, nw, dir, tr) {
-    var t = tr.t, d = tr.d != null ? tr.d : (TRD[t] || 300);
-    var done = function () { if (old && old.parentNode) old.parentNode.removeChild(old); stage.style.perspective = ''; };
+    var t = tr.t, d = tr.d != null ? tr.d : (Object.prototype.hasOwnProperty.call(TRD, t) && TRD[t] ? TRD[t] : 300);
+    var done = function () { if (old && old.parentNode) old.parentNode.removeChild(old); stage.style.perspective = ''; nw.style.zIndex = ''; };
     if (!old || !dir || t === 'none' || !d || !canAnim) return done();
     if (opt.reduce) { t = 'fade'; d = 150; }
     var W = stage.clientWidth, o = { duration: d, easing: EASE_IO }, a;
@@ -179,6 +249,11 @@ function PtPlayer(stage, opt) {
         a = play(nw, [{ transform: 'translateX(' + (dir * 100) + '%)' }, { transform: 'translateX(0)' }], o); break;
       case 'wipe':
         a = play(nw, [{ clipPath: dir > 0 ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 0 0)' }], o); break;
+      case 'cover': // 새 장이 옛 장 위를 덮는다
+        a = play(nw, [{ transform: 'translateX(' + (dir * 100) + '%)' }, { transform: 'translateX(0)' }], o); break;
+      case 'uncover': // 옛 장이 걷혀 나가며 아래의 새 장이 드러난다
+        old.style.zIndex = 2; nw.style.zIndex = 1;
+        a = play(old, [{ transform: 'translateX(0)' }, { transform: 'translateX(' + (-dir * 100) + '%)' }], { duration: d, easing: EASE_IO, fill: 'forwards' }); break;
       case 'zoom':
         play(old, [{ opacity: 1 }, { opacity: 0 }], o);
         a = play(nw, [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'scale(1)' }], { duration: d, easing: EASE }); break;
@@ -199,25 +274,55 @@ function PtPlayer(stage, opt) {
   }
 
   /* ---------- 앞뒤로 ---------- */
+  function vis(i) { return !(opt.hidden && opt.hidden[i]); }
+  function nextIdx() { for (var j = cur + 1; j < opt.n; j++) if (vis(j)) return j; return -1; }
+  function prevIdx() { for (var j = cur - 1; j >= 0; j--) if (vis(j)) return j; return -1; }
   function next() {
-    if (step < max) { settle(); step++; refresh(step); if (opt.onchange) opt.onchange(cur, step, max); return true; }
-    if (cur < opt.n - 1) { hist = []; show(cur + 1, 0, 1); return true; }
+    if (step < max) { settle(); step++; refresh(step); notify(); return true; }
+    var j = nextIdx();
+    if (j > -1) { hist = []; show(j, 0, 1); return true; }
+    if (opt.loop) {
+      for (j = 0; j < opt.n && !vis(j); j++);
+      if (j >= opt.n) return false;
+      hist = [];
+      if (j === cur) { settle(); step = 0; refresh(null); notify(); } else show(j, 0, 1);
+      return true;
+    }
     return false;
   }
   function prev() {
-    if (step > 0) { settle(); step--; refresh(null); if (opt.onchange) opt.onchange(cur, step, max); return true; }
-    if (cur > 0) { hist = []; show(cur - 1, 'end', -1); return true; }
+    if (step > 0) { settle(); step--; refresh(null); notify(); return true; }
+    var j = prevIdx();
+    if (j > -1) { hist = []; show(j, 'end', -1); return true; }
     return false;
+  }
+  // 알림과 자동 넘김 시계: 바뀔 때마다 그 장의 시간을 다시 잰다
+  function notify() { if (opt.onchange) opt.onchange(cur, step, max); arm(); }
+  function secs() { return opt.autoEach && opt.autoEach[cur] > 0 ? opt.autoEach[cur] : (opt.auto > 0 ? opt.auto : 0); }
+  function hasAuto() { return opt.auto > 0 || (opt.autoEach || []).some(function (v) { return v > 0; }); }
+  function arm() {
+    clearTimeout(tm); tm = null;
+    var sec = autoOn && cur > -1 ? secs() : 0;
+    if (!sec || (step >= max && nextIdx() < 0 && !opt.loop)) return;
+    tm = setTimeout(function () { tm = null; next(); }, sec * 1000);
+  }
+  function setAuto(v) { autoOn = v == null ? !autoOn : !!v; arm(); return autoOn; }
+  // 숨긴 장을 뺀 쪽 번호: { k: 지금 쪽, n: 전체 쪽, hidden: 지금 장이 숨긴 장인지 }
+  function pos() {
+    var k = 0, n = 0;
+    for (var j = 0; j < opt.n; j++) if (vis(j)) { n++; if (j <= cur) k++; }
+    return { k: k, n: n, hidden: !vis(cur) };
   }
   function go(i, s, keep) {
     i = Math.max(0, Math.min(opt.n - 1, i | 0));
     if (!keep && i !== cur) hist = [];
-    if (i === cur) { if (s != null && s !== step) { settle(); var up = s > step; step = Math.max(0, Math.min(max, s)); refresh(up ? step : null); if (opt.onchange) opt.onchange(cur, step, max); } return; }
+    if (i === cur) { if (s != null && s !== step) { settle(); var up = s > step; step = Math.max(0, Math.min(max, s)); refresh(up ? step : null); notify(); } return; }
     show(i, s || 0, cur < 0 ? 0 : (i > cur ? 1 : -1));
   }
 
   /* ---------- 누르면 하는 일 ---------- */
   function act(el) {
+    if (el.tagName === 'A') { var lk = el.getAttribute('href') || ''; if (/^https?:\/\//i.test(lk)) window.open(lk, '_blank', 'noopener'); return true; }   // 글 속 링크
     var a = data(el, 'data-click');
     if (!a && el.hasAttribute('data-media')) {
       var m = data(el, 'data-media');
@@ -244,10 +349,12 @@ function PtPlayer(stage, opt) {
     return true;
   }
   function target(e) {
+    var lk = e.target && e.target.closest ? e.target.closest('a[href]') : null;   // 글 속 링크는 장을 넘기지 않고 새 창으로
+    if (lk && !lk.target && wrap && wrap.contains(lk)) return lk;
     var el = e.target && e.target.closest ? e.target.closest('[data-click],[data-media]') : null;
     return el && wrap && wrap.contains(el) ? el : null;
   }
-  stage.addEventListener('click', function (e) { var el = target(e); if (el) { e.stopPropagation(); act(el); } });
+  stage.addEventListener('click', function (e) { var el = target(e); if (el) { e.stopPropagation(); if (el.tagName === 'A') e.preventDefault(); act(el); } });
   stage.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     var el = target(e); if (el) { e.preventDefault(); e.stopPropagation(); act(el); }
@@ -255,7 +362,8 @@ function PtPlayer(stage, opt) {
 
   return {
     next: next, prev: prev, go: go, act: act, target: target, build: build,
-    stop: function () { stopBg(); if (wrap) all(wrap, '[data-media]').forEach(function (el) { mpause(el); }); },
+    pos: pos, setAuto: setAuto, hasAuto: hasAuto, get autoOn() { return autoOn; },
+    stop: function () { clearTimeout(tm); tm = null; stopBg(); if (wrap) all(wrap, '[data-media]').forEach(function (el) { mpause(el); }); },
     get i() { return cur; }, get step() { return step; }, get max() { return max; }
   };
 }

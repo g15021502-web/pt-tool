@@ -757,3 +757,13 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .mst-ln.ce { background: rgba(214, 51, 108, .6); }
 .mst-ln.sf { outline: 1px dotted #0f766e; outline-offset: 0; }
 .pop.mst-lines { min-width: 260px; padding: 10px 12px; }
+
+/* ---------- PowerPoint 가져오기 (f-pptx-in) ---------- */
+dialog.pin-report, dialog.pin-err, dialog.pin-dlg { max-width: min(520px, 92vw); }
+.pin-sub { margin: 14px 0 6px; font-weight: 700; color: var(--ink); }
+.pin-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto; border-top: 1px solid var(--line); }
+.pin-list li { border-bottom: 1px solid var(--line); }
+.pin-list li > span, .pin-list summary { display: block; padding: 10px 4px; min-height: 44px; box-sizing: border-box; color: var(--ink); line-height: 1.5; }
+.pin-list summary { cursor: pointer; }
+.pin-list details p { margin: 0; padding: 0 4px 10px; color: var(--muted); }
+.pin-bar { height: 10px; }

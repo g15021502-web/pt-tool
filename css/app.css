@@ -614,3 +614,27 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .sw-recent { margin-bottom: 8px; }
 .sw-w { margin-bottom: 2px; }
 .colors .pop-row { flex-wrap: wrap; }
+/* ---------- 표 (f-table) ---------- */
+.tbl-grid { display: grid; grid-template-columns: repeat(8, 40px); gap: 4px; }
+.tbl-gc { width: 40px; height: 40px; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface); cursor: pointer; }
+.tbl-gc.on { background: #dde7f4; border-color: var(--primary); }
+.tbl-picker .tbl-lab { margin-bottom: 8px; min-width: 200px; }
+.editor2 .canvas .el-table .tbc[contenteditable="true"] { user-select: text; -webkit-user-select: text; cursor: text; outline: none; }
+.editor2 .canvas .el-table .tbc { cursor: default; }
+.tbl-sel { position: absolute; border: 2px solid var(--primary); background: rgba(31, 95, 173, .14); pointer-events: none; }
+.tbl-anc { position: absolute; border: 2px solid rgba(31, 95, 173, .55); pointer-events: none; }
+.tbl-edbox { position: absolute; border: 2px solid var(--primary); pointer-events: none; }
+.tbl-hd { position: absolute; pointer-events: auto; touch-action: none; }
+.tbl-hd.c { width: 14px; margin-left: -7px; cursor: col-resize; }
+.tbl-hd.r { height: 14px; margin-top: -7px; cursor: row-resize; }
+.tbl-hd::after { content: ""; position: absolute; background: var(--primary); opacity: 0; }
+.tbl-hd.c::after { left: 6px; right: 6px; top: 0; bottom: 0; }
+.tbl-hd.r::after { top: 6px; bottom: 6px; left: 0; right: 0; }
+.tbl-hd:hover::after { opacity: .7; }
+.tbl-grip {
+  position: absolute; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--primary); border-radius: 4px; background: #fff; color: var(--primary); cursor: move; pointer-events: auto; touch-action: none;
+}
+.tbl-pg .row { margin-bottom: 8px; }
+.tbl-pg .btn.small { flex: 1; padding: 0 8px; }
+@media (pointer: coarse) { .tbl-hd.c { width: 28px; margin-left: -14px; } .tbl-hd.r { height: 28px; margin-top: -14px; } .tbl-grip { width: 40px; height: 40px; } }

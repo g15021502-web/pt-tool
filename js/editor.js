@@ -511,8 +511,11 @@ var Editor = (function () {
         });
       });
     }
+    // 기능 파일(표 등)이 api.textHost = { cmd, state }로 글자 서식 단추를 대신 받을 수 있다(없으면 null)
+    function tHost() { return api && api.textHost || null; }
     // 고치는 중이면 고른 글자에, 아니면 고른 요소 전체에
     function textCmd(c, val) {
+      var th = tHost(); if (th && th.cmd && safe(th.cmd, [c, val], false)) return;
       if (editingId) {
         restoreRange();
         var tc = tcOf(editingId);
@@ -574,6 +577,8 @@ var Editor = (function () {
       else { for (i = SIZES.length - 1; i >= 0 && SIZES[i] >= cur0; i--); textCmd('fontSize', (SIZES[Math.max(i, 0)]) * 2); }
     }
     function currentPt() {
+      var th0 = tHost(), ts0 = th0 && th0.state ? safe(th0.state, [], null) : null;
+      if (ts0 && ts0.pt) return ts0.pt;
       if (editingId) {
         var s = window.getSelection();
         if (s.rangeCount) { var n = s.getRangeAt(0).startContainer; if (n.nodeType === 3) n = n.parentNode; if (n && n.closest && n.closest('.tc')) return Math.round(parseFloat(getComputedStyle(n).fontSize) / 2 * 2) / 2; }
@@ -583,7 +588,8 @@ var Editor = (function () {
     }
     function syncToolbar() {
       var ts = selEls().filter(hasText), shapes = selEls().filter(function (e) { return e.type === 'shape'; });
-      var textOn = !!(editingId || ts.length);
+      var th = tHost(), ths = th && th.state ? safe(th.state, [], null) : null;
+      var textOn = !!(editingId || ts.length || ths);
       // 기능 파일이 더한 묶음(data-ext)은 글 서식 규칙을 받지 않는다. 자기 sync가 단추를 맞춘다.
       $$('.rg:not([data-ext]) button, .rg:not([data-ext]) select', rb).forEach(function (b) {
         var c = b.dataset.c || b.id;
@@ -598,13 +604,15 @@ var Editor = (function () {
       if (pt && SIZES.indexOf(pt) < 0) { var o = $('option[data-x]', fs) || fs.appendChild(document.createElement('option')); o.setAttribute('data-x', '1'); o.value = pt; o.textContent = pt; }
       fs.value = pt ? String(pt) : '';
       var st = function (c, on) { var b = $('[data-c="' + c + '"]', rb); if (b) b.setAttribute('aria-pressed', String(!!on)); };
-      if (editingId) {
+      if (ths) {
+        ['bold', 'italic', 'underline', 'strikeThrough'].forEach(function (c) { st(c, ths[c]); });
+      } else if (editingId) {
         ['bold', 'italic', 'underline', 'strikeThrough'].forEach(function (c) { var v = false; try { v = document.queryCommandState(c); } catch (x) {} st(c, v); });
       } else if (ts.length) {
         var s = ts[0].s; st('bold', s.fw >= 600); st('italic', s.fi); st('underline', s.td === 'underline'); st('strikeThrough', s.td === 'line-through');
       } else ['bold', 'italic', 'underline', 'strikeThrough'].forEach(function (c) { st(c, false); });
       var t0 = ts[0];
-      $('#fc').style.background = t0 ? Model.css(t0.s.color) : '';
+      $('#fc').style.background = t0 ? Model.css(t0.s.color) : ths && ths.color ? Model.css(ths.color) : '';
       var sh = shapes[0];
       $('#fillc').style.background = sh && sh.fill !== 'none' ? Model.css(sh.fill) : 'transparent';
       $('#strokec').style.background = sh && sh.stroke !== 'none' ? Model.css(sh.stroke) : 'transparent';

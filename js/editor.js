@@ -789,14 +789,15 @@ var Editor = (function () {
     }
     // 새 id를 주고, 같이 복사한 요소끼리의 펼치기 연결을 새 id로 바꾼다
     function reId(list) {
-      var map = {};
+      var map = Object.create(null);
       list.forEach(function (e) { var n = Model.uid(); map[e.id] = n; e.id = n; });
       list.forEach(function (e) { if (e.act && e.act.t === 'toggle') e.act.ids = e.act.ids.map(function (x) { return map[x] || x; }); });
-      var gm = {}; list.forEach(function (e) { if (e.gid) e.gid = gm[e.gid] || (gm[e.gid] = Model.uid()); }); // 묶음도 새 번호로
+      var gm = Object.create(null); list.forEach(function (e) { if (e.gid) e.gid = gm[e.gid] || (gm[e.gid] = Model.uid()); }); // 묶음도 새 번호로
       return list;
     }
     function dupSlide() {
-      push(); var c = Model.copy(slide()); c.id = Model.uid(); reId(c.els);
+      push(); var c = Model.copy(slide()), oldId = c.id; c.id = Model.uid(); reId(c.els);
+      c.els.forEach(function (e) { if (e.act && e.act.t === 'go' && e.act.to === oldId) e.act.to = c.id; });   // 자기 자신으로 가는 연결은 복사본을 가리킨다
       deck.slides.splice(cur + 1, 0, c); cur++; sel = []; changed(true); redrawAll();
     }
     function delSlide() {
@@ -1337,6 +1338,7 @@ var Editor = (function () {
         case 'mdfile': return pickMedia(e.kind, e);
         case 'mdurl': return addMediaUrl(e);
         case 'ratio':
+          if (e.lock) { h.toast('잠긴 요소입니다. 잠금을 풀고 고쳐 주세요'); return; }
           var im = new Image(); im.onload = function () { setProp([e], function (x) { x.h = round(x.w * im.naturalHeight / im.naturalWidth); }); }; im.src = e.src; return;
       }
     });
@@ -1571,7 +1573,7 @@ var Editor = (function () {
       beginEdit: beginEdit, endEdit: endEdit, push: push, changed: changed, undo: undo, redo: redo,
       redrawEl: redrawEl, redrawAll: redrawAll, drawCanvas: drawCanvas, drawPanel: drawPanel, drawOverlay: drawOverlay,
       drawThumbs: drawThumbs, drawThumb: drawThumb, syncToolbar: syncToolbar,
-      insert: insert, setProp: setProp, delSel: delSel, copySel: copySel, pasteClip: pasteClip, duplicate: duplicate,
+      insert: insert, setProp: setProp, delSel: delSel, copySel: copySel, pasteClip: pasteClip, clipText: function () { return clip ? clip.text : null; }, duplicate: duplicate,
       arrange: arrange, align: align, distribute: distribute, bbox: bbox,
       pop: pop, closePop: closePop, colorPop: colorPop, themeColor: themeColor,
       toSlide: toSlide, G: G, round: round, rotPt: rotPt, track: track, snap: snap, isLine: isLine, hasText: hasText, textCmd: textCmd,

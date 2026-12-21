@@ -76,18 +76,23 @@
       if (inS) focusSortItem(api.cur());
     }
     function renew(list) {           // 새 id를 주고, 같이 복사한 장·요소끼리의 연결도 새 id로
-      var smap = {};
+      var smap = Object.create(null);
       list.forEach(function (s) {
         var nid = Model.uid(); smap[s.id] = nid; s.id = nid;
-        var m = {}, gm = {};
+        var m = Object.create(null), gm = Object.create(null);
         (s.els || []).forEach(function (e) { var n = Model.uid(); m[e.id] = n; e.id = n; });
         (s.els || []).forEach(function (e) {
           if (e.act && e.act.t === 'toggle') e.act.ids = e.act.ids.map(function (x) { return m[x] || x; });
           if (e.gid) e.gid = gm[e.gid] || (gm[e.gid] = Model.uid());
         });
       });
+      // 함께 복사된 장은 새 id로, 그 밖의 장은 이 발표에 있으면 그대로, 없으면(다른 발표에 붙여넣음) 연결을 지운다
       list.forEach(function (s) {
-        (s.els || []).forEach(function (e) { if (e.act && e.act.t === 'go' && smap[e.act.to]) e.act.to = smap[e.act.to]; });
+        (s.els || []).forEach(function (e) {
+          if (!e.act || e.act.t !== 'go') return;
+          if (smap[e.act.to]) e.act.to = smap[e.act.to];
+          else if (idxOf(e.act.to) < 0) delete e.act;
+        });
       });
       return list;
     }
@@ -178,6 +183,12 @@
     }
     // 요소를 복사하면 슬라이드 복사본은 비운다(붙여넣기 때 옛 복사본이 끼어들지 않게)
     function dropSlideClip() { memClip = null; try { localStorage.removeItem(CLIP_KEY); } catch (x) { /* 무시 */ } }
+    // 여러 슬라이드 보기에서는 화면에 보이지 않는 장에 글·그림이 붙지 않게 막는다
+    listen(document, 'paste', function (ev) {
+      if (!sorting || (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable="true"], dialog'))) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      h.toast('여러 슬라이드 보기에서는 글·그림을 붙여넣을 수 없습니다. 슬라이드 한 장을 열고 붙여넣어 주세요');
+    }, true);
     listen(document, 'copy', dropSlideClip);
     listen(document, 'cut', dropSlideClip);
 

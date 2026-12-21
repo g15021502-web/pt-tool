@@ -26,7 +26,7 @@
       Array.prototype.forEach.call(n.childNodes, function (c) {
         if (c.nodeType === 3) { segs.push({ node: c, start: text.length }); text += c.nodeValue; }
         else if (c.nodeType === 1) {
-          var blk = !!BLOCK[c.tagName];
+          var blk = Model.own(BLOCK, c.tagName);
           if (blk && text && text.charAt(text.length - 1) !== '\n') text += '\n';
           walk(c);
           if (blk && text && text.charAt(text.length - 1) !== '\n') text += '\n';
@@ -101,6 +101,20 @@
       findAll(s.notes || '', q, cs).forEach(function (m, n) { out.push({ k: 'notes', si: si, n: n, rep: true }); });
     });
     return out;
+  }
+
+  // 공통 요소(deck.master)와 바닥글의 찾은 곳 수(다음·이전으로는 가지 않고 개수만 알린다)
+  function countExtra(deck, q, cs) {
+    var n = 0;
+    if (!q) return 0;
+    ((deck.master && deck.master.els) || []).forEach(function (e) {
+      if (e.type === 'text' || e.type === 'shape') n += findAll(htmlMap(e.html).text, q, cs).length;
+      else if (e.type === 'table' && Array.isArray(e.cells)) e.cells.forEach(function (row) {
+        (row || []).forEach(function (cell) { if (cell && !cell.m && cell.html) n += findAll(htmlMap(cell.html).text, q, cs).length; });
+      });
+    });
+    if (deck.footer) n += findAll(String(deck.footer.text || ''), q, cs).length + findAll(String(deck.footer.date || ''), q, cs).length;
+    return n;
   }
 
   /* ---------- 링크 주소 창 ---------- */
@@ -329,7 +343,18 @@
     function rv() { return bar ? bar.querySelector('[data-f=r]').value.replace(/\n/g, ' ') : ''; }
     function csv() { return bar ? bar.querySelector('[data-f=case]').checked : false; }
     function msg(t) { if (bar) bar.querySelector('.fb-msg').textContent = t || ''; }
-    function countText() { if (bar) bar.querySelector('.fb-count').textContent = (matches.length ? ci + 1 : 0) + ' / ' + matches.length; }
+    function countText() {
+      if (!bar) return;
+      bar.querySelector('.fb-count').textContent = (matches.length ? ci + 1 : 0) + ' / ' + matches.length;
+      var ex = bar.querySelector('.fb-extra'), n = countExtra(api.deck, qv(), csv());
+      ex.hidden = !n; ex.textContent = n ? '공통 요소·바닥글에 ' + n + '곳' : '';
+    }
+    // 공통 요소를 고치는 중에는 화면의 목록이 공통 요소라 장을 오가며 찾을 수 없다
+    function altBlocked() {
+      if (!api.inAlt()) return false;
+      msg('공통 요소 편집을 마친 뒤에 쓸 수 있습니다'); toast('공통 요소 편집을 마친 뒤에 찾고 바꿀 수 있습니다');
+      return true;
+    }
     function fieldRoot(m) {
       var n = m.id ? api.node(m.id) : null; if (!n) return null;
       if (m.k === 'cell') return n.querySelector('td[data-r="' + m.r + '"][data-c="' + m.c + '"] .tbc');
@@ -381,7 +406,7 @@
       paint();
     }
     function step(d) {
-      if (!bar) return;
+      if (!bar || altBlocked()) return;
       refresh(); msg('');
       if (!matches.length) { paint(); if (qv()) msg('찾지 못했습니다'); return; }
       ci = ((ci < 0 ? (d > 0 ? -1 : 0) : ci) + d + matches.length) % matches.length;
@@ -402,6 +427,7 @@
       r = fn(e.html || ''); if (r.done) e.html = r.value; return r.done;
     }
     function replaceOne() {
+      if (altBlocked()) return;
       refresh();
       if (!matches.length) { msg('찾지 못했습니다'); return; }
       var m = matches[ci], q = qv(), cs = csv(), rep = rv();
@@ -423,13 +449,15 @@
     function replaceAll() {
       var q = qv(), cs = csv(), rep = rv();
       if (!q) { msg('찾을 말을 넣어 주세요'); return; }
+      if (altBlocked()) return;
       if (api.editingId()) api.endEdit();
       var plan = [], done = 0, skipped = 0, noRep = 0, touched = [];
-      api.deck.slides.forEach(function (s) {
-        (s.els || []).forEach(function (e) {
+      // 글상자·도형·표 칸의 글을 바꿀 계획에 모은다(장의 요소와 공통 요소가 같은 길)
+      function planEls(els, own) {
+        (els || []).forEach(function (e) {
           if (e.type === 'text' || e.type === 'shape') {
             var r = replaceHTML(e.html, q, cs, rep, null); skipped += r.skipped;
-            if (r.done) { done += r.done; plan.push(function () { e.html = r.html; }); touched.push(e); }
+            if (r.done) { done += r.done; plan.push(function () { e.html = r.html; }); if (own) touched.push(e); }
           } else if (e.type === 'table' && Array.isArray(e.cells)) {
             e.cells.forEach(function (row) {
               (row || []).forEach(function (cell) {
@@ -443,14 +471,23 @@
             if (d && d.plain) noRep += findAll(Model.elText(e), q, cs).length;
           }
         });
+      }
+      api.deck.slides.forEach(function (s) {
+        planEls(s.els, true);
         var rn = replaceStr(s.notes || '', q, cs, rep, null);
         if (rn.done) { done += rn.done; plan.push(function () { s.notes = rn.text; }); }
+      });
+      if (api.deck.master) planEls(api.deck.master.els, false);
+      var ft = api.deck.footer;
+      if (ft) [['text', 120], ['date', 40]].forEach(function (k) {
+        var rf = replaceStr(String(ft[k[0]] || ''), q, cs, rep, null);
+        if (rf.done) { done += rf.done; plan.push(function () { ft[k[0]] = rf.text.slice(0, k[1]); }); }
       });
       if (!done && !skipped && !noRep) { msg('찾지 못했습니다'); return; }
       if (done) {
         api.push();   // 이름을 붙이지 않아 실행 취소 한 번으로 모두 되돌아간다
         plan.forEach(function (f) { f(); });
-        api.changed(); api.redrawAll();
+        api.changed(); api.redrawAll();   // 표 높이는 그릴 때 글에 맞게 다시 맞춘다(f-table의 draw 갈고리)
         touched.forEach(function (e) { if (e.type === 'text' && e.auto && api.byId(e.id)) api.fitHeight(e); });
       }
       refresh();
@@ -468,6 +505,7 @@
         '<button type="button" class="btn small ghost" data-f="prev" aria-label="이전 찾기">이전</button>' +
         '<button type="button" class="btn small ghost" data-f="next" aria-label="다음 찾기">다음</button>' +
         '<button type="button" class="btn small ghost" data-f="close" aria-label="찾기 창 닫기">닫기</button></div>' +
+        '<p class="fb-extra" aria-live="polite" hidden></p>' +
         '<div class="fb-row"><input class="input" data-f="r" aria-label="바꿀 말" placeholder="바꿀 말" autocomplete="off" spellcheck="false">' +
         '<button type="button" class="btn small ghost" data-f="rep">바꾸기</button>' +
         '<button type="button" class="btn small ghost" data-f="all">모두 바꾸기</button></div>' +
@@ -490,6 +528,7 @@
       return bar;
     }
     function openBar(focusReplace) {
+      if (api.inAlt()) { toast('공통 요소 편집을 마친 뒤에 찾고 바꿀 수 있습니다'); return; }
       ensureBar();
       var pre = '';
       if (editingTc()) { pre = String(window.getSelection()).replace(/\s+/g, ' ').trim(); if (pre.length > 60) pre = ''; }

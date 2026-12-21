@@ -731,6 +731,8 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   .pr-page { position: relative; overflow: hidden; background: #fff; page-break-after: always; break-after: page; }
   .pr-page:last-child { page-break-after: auto; break-after: auto; }
   .pr-page .slide, .pr-th .slide { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* 슬라이드 안의 요소가 틀 밖으로 삐져나가면 브라우저가 쪽 전체를 줄여 찍는다. 크기를 안쪽 요소와 따로 정해 막는다 */
+  .pr-page .slide, .pr-th .slide, .print-page .slide { contain: size; }
   .pr-th { position: absolute; overflow: hidden; outline: 1px solid #8a929b; }
   .pr-cap { position: absolute; font: 600 9pt/1 var(--font); color: #444; }
   .pr-line { position: absolute; height: 0; border-top: 1px solid #9aa2ab; }
@@ -767,3 +769,6 @@ dialog.pin-report, dialog.pin-err, dialog.pin-dlg { max-width: min(520px, 92vw);
 .pin-list summary { cursor: pointer; }
 .pin-list details p { margin: 0; padding: 0 4px 10px; color: var(--muted); }
 .pin-bar { height: 10px; }
+/* ---------- 고치기: 잠시 막힌 단추 ---------- */
+.tb[aria-disabled=true] { opacity: .35; cursor: default; }
+.btn[aria-disabled=true] { opacity: .45; cursor: default; }

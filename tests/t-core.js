@@ -237,9 +237,9 @@ module.exports = function (t, lib) {
     var s = await p.evaluate(function () {
       var x = Model.cleanSlide({ id: 'fieldslide1', mood: 'calm', els: [{ id: 'fieldel0001', type: 'shape', kind: 'rect', x: 0, y: 0, w: 5, h: 5, tagx: 'abc', zzz: 1 }] });
       var y = Model.cleanSlide({ id: 'fieldslide2', mood: 'weird', els: [] });
-      return { mood: x.mood, tag: x.els[0].tagx, zzz: x.els[0].zzz, mood2: y.mood, keys: Model.deckFields() };
+      return { mood: x.mood, tag: x.els[0].tagx, zzz: x.els[0].zzz, mood2: y.mood, keys: Model.deckFields().indexOf('memox') > -1 };   // 다른 기능 파일이 등록한 항목도 있으므로 시험용 항목이 들어 있는지만 본다
     });
-    eq([s.mood, s.tag, s.zzz, s.mood2, s.keys], ['calm', 'abc', undefined, undefined, ['memox']]);
+    eq([s.mood, s.tag, s.zzz, s.mood2, s.keys], ['calm', 'abc', undefined, undefined, true]);
     // 파일 가져오기(cleanDeck)
     var json = JSON.stringify({ app: 'pt-tool', version: 1, decks: [{ id: 'importdeck01', version: 2, title: '가져옴', theme: 'dark', createdAt: 1, updatedAt: 2,
       memox: '메모가 남아야 함 그리고 아주 길게 쓴 글', slides: [{ id: 'importslide1', els: [] }] }] });

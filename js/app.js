@@ -151,22 +151,25 @@
       return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (t ? ': ' + t : ''), deck: deck, index: i });
     });
     var printPages = deck.slides.map(function (s, i) { return '<div class="pp">' + Render.slideHTML(s, deck.theme, { deck: deck, index: i }) + '</div>'; }).join('');
-    var data = JSON.stringify({ pages: pages, ids: deck.slides.map(function (s) { return s.id; }) }).replace(/</g, '\\u003c');
+    var so = showOpts(deck);
+    var data = JSON.stringify({ pages: pages, ids: deck.slides.map(function (s) { return s.id; }), hidden: so.hidden, auto: so.auto, autoEach: so.autoEach, loop: so.loop }).replace(/</g, '\\u003c');
     var html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(deck.title) + '</title><style>' + font + Render.CSS +
       'html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0;overflow:hidden;touch-action:pan-y;user-select:none}' +
       '.bar{position:fixed;left:0;bottom:0;height:6px;background:#c2410c;transition:width .3s}' +
       '.num{position:fixed;right:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}#print{display:none}' +
-      '@media print{html,body{overflow:visible;background:#fff}#stage,.bar,.num{display:none}#print{display:block}.pp{position:relative;width:16in;height:9in;page-break-after:always;--s:.8;--ox:0px;--oy:0px;overflow:hidden}@page{size:16in 9in;margin:0}}' +
-      '</style></head><body><div id="stage" aria-live="polite"></div><div id="print">' + printPages + '</div><div class="bar"></div><div class="num"></div>' +
+      '.ai{position:fixed;left:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}.ai[hidden]{display:none}' +
+      '@media print{html,body{overflow:visible;background:#fff}#stage,.bar,.num,.ai{display:none}#print{display:block}.pp{position:relative;width:16in;height:9in;page-break-after:always;--s:.8;--ox:0px;--oy:0px;overflow:hidden}@page{size:16in 9in;margin:0}}' +
+      '</style></head><body><div id="stage" aria-live="polite"></div><div id="print">' + printPages + '</div><div class="bar"></div><div class="num"></div><div class="ai" hidden></div>' +
       '<script>' + PtPlayer.toString() + '\n' + Render.ytPoster.toString() + '\n(function(){var D=' + data + ',n=D.pages.length,st=document.getElementById("stage");' +
       // 파일로 열면 유튜브가 '동영상 플레이어 구성 오류'를 내므로 미리보기 그림(누르면 유튜브 새 창)으로 바꾼다
       'if(location.protocol==="file:")D.pages=D.pages.map(function(h){return h.replace(/<iframe class="md" src="https:\\/\\/www\\.youtube-nocookie\\.com\\/embed\\/([\\w-]+)[^"]*" title="([^"]*)"[^>]*><\\/iframe>(<a class="md-yt"[^>]*>[^<]*<\\/a>)?/g,function(m,id,t){return ytPoster(id,t)})});' +
       'function sc(){var w=innerWidth,h=innerHeight,s=Math.min(w/1920,h/1080);st.style.setProperty("--s",s);st.style.setProperty("--ox",(w-1920*s)/2+"px");st.style.setProperty("--oy",(h-1080*s)/2+"px")}sc();onresize=sc;' +
-      'var P=PtPlayer(st,{n:n,ids:D.ids,reduce:matchMedia("(prefers-reduced-motion: reduce)").matches,html:function(i){return D.pages[i]},' +
-      'onchange:function(i){document.querySelector(".bar").style.width=((i+1)/n*100)+"%";document.querySelector(".num").textContent=(i+1)+" / "+n}});' +
-      'onkeydown=function(e){if(e.target.closest&&e.target.closest("[data-click],[data-media]")&&(e.key==="Enter"||e.key===" "))return;if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();P.next()}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){P.prev()}else if(e.key==="Home")P.go(0);else if(e.key==="End")P.go(n-1);else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
-      'var x0=null;st.onpointerdown=function(e){x0=e.clientX};st.onpointerup=function(e){if(x0==null)return;var d=e.clientX-x0;x0=null;if(Math.abs(d)>50){d<0?P.next():P.prev();return}if(P.target(e))return;e.clientX>innerWidth/3?P.next():P.prev()};P.go(0)})();' +
+      'var P=PtPlayer(st,{n:n,ids:D.ids,hidden:D.hidden,auto:D.auto,autoEach:D.autoEach,loop:D.loop,reduce:matchMedia("(prefers-reduced-motion: reduce)").matches,html:function(i){return D.pages[i]},' +
+      'onchange:function(i){var p=P.pos();document.querySelector(".bar").style.width=(p.k/(p.n||1)*100)+"%";document.querySelector(".num").textContent=p.k+" / "+p.n+(p.hidden?" (숨긴 장)":"")}});' +
+      'var ai=document.querySelector(".ai");function au(){ai.textContent=P.autoOn?"자동 넘김 중 (S: 멈춤)":"자동 넘김 멈춤 (S: 이어 하기)"}if(P.hasAuto()){ai.hidden=false;au()}' +
+      'onkeydown=function(e){if(e.target.closest&&e.target.closest("[data-click],[data-media]")&&(e.key==="Enter"||e.key===" "))return;if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();P.next()}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){P.prev()}else if(e.key==="Home")P.go(0);else if(e.key==="End")P.go(n-1);else if((e.key==="s"||e.key==="S")&&P.hasAuto()){P.setAuto();au()}else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
+      'var x0=null;st.onpointerdown=function(e){x0=e.clientX};st.onpointerup=function(e){if(x0==null)return;var d=e.clientX-x0;x0=null;if(Math.abs(d)>50){d<0?P.next():P.prev();return}if(P.target(e))return;e.clientX>innerWidth/3?P.next():P.prev()};P.go(Math.max(0,D.hidden.indexOf(false)))})();' +
       '<\/script></body></html>';
     download(safeName(deck.title) + '.html', html, 'text/html');
   }
@@ -605,12 +608,21 @@
     app.innerHTML = '<main class="list-main"><div class="empty"><p>이 발표를 찾을 수 없습니다. 지워졌거나 다른 기기에 저장된 발표입니다.</p><a class="btn primary" href="#/">목록으로</a></div></main>';
   }
 
+  // 발표 재생기에 넘길 숨긴 장·자동 넘김·반복 설정
+  function showOpts(deck) {
+    var sh = deck.show || {};
+    return { hidden: deck.slides.map(function (s) { return s.hidden === true; }), auto: sh.auto > 0 ? sh.auto : 0,
+      autoEach: deck.slides.map(function (s) { return s.auto > 0 ? s.auto : 0; }), loop: sh.loop === true };
+  }
+
   /* ================= 발표 · 발표자 화면 ================= */
   function viewPresent(id, q, presenter) {
     Store.get(id).then(function (deck) {
       if (!deck) return notFound();
       Model.upgrade(deck);
       var n = deck.slides.length, cur = clamp(+q.i || 0, 0, n - 1);
+      var so = showOpts(deck), tools = null;
+      if (!q.i && so.hidden[cur]) { var fv = so.hidden.indexOf(false); if (fv > -1) cur = fv; } // 처음 장이 숨긴 장이면 첫 보이는 장부터
       var notesOn = false, hideT, started = Date.now(), paused = 0, pauseAt = 0, tick;
       var osReduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
       var reduce = osReduce || localStorage.getItem('pt-reduce') === '1';
@@ -625,7 +637,8 @@
           '<span class="clock" id="clock"></span></header>' +
           '<div class="pr-cur fit" id="stage"></div>' +
           '<div class="pr-side"><p class="pr-lbl">다음 장</p><div class="pr-next fit" id="next"></div>' +
-          '<p class="pr-lbl">발표 메모</p><div class="pr-notes" id="notes"></div></div>' +
+          '<p class="pr-lbl pr-lblrow">발표 메모<span class="grow"></span><button class="btn dark small" id="nfsm" aria-label="메모 글자 작게" title="메모 글자 작게">가 -</button>' +
+          '<button class="btn dark small" id="nfsp" aria-label="메모 글자 크게" title="메모 글자 크게">가 +</button></p><div class="pr-notes" id="notes"></div></div>' +
           '<footer class="pr-foot"><button class="btn dark" id="prev">이전</button><button class="btn accent" id="nextb">다음</button></footer></div>';
         Render.fit($('#next'));
       } else {
@@ -633,10 +646,11 @@
           '<div class="show" id="show">' +
           '<div class="stage fit" id="stage" aria-live="polite"></div>' +
           '<div class="progress" id="prog" aria-hidden="true"></div>' +
-          '<div class="show-notes" id="notes" hidden></div>' +
+          '<div class="show-notes" id="notes" hidden></div><div class="auto-ind" id="aind" role="status" hidden></div>' +
           '<div class="ctrl" id="ctrl">' +
           '<button class="btn dark" id="prev" aria-label="이전 장">이전</button><span class="ctrl-n" id="pos"></span>' +
           '<button class="btn dark" id="nextb" aria-label="다음 장">다음</button><span class="grow"></span>' +
+          '<button class="btn dark" id="ttools" aria-haspopup="menu" title="레이저·펜·검은 화면·모든 장 보기">도구</button>' +
           '<button class="btn dark" id="tnotes" aria-pressed="false">메모</button>' +
           '<button class="btn dark hide-s" id="tmotion" aria-pressed="' + reduce + '" title="M 키">움직임 줄이기</button>' +
           '<button class="btn dark hide-s" id="pv">발표자 화면</button>' +
@@ -649,6 +663,7 @@
       var ids = deck.slides.map(function (s) { return s.id; });
       var popt, player = PtPlayer(stage, popt = {
         n: n, ids: ids, reduce: reduce, toast: toast, silent: !!presenter,
+        hidden: so.hidden, loop: so.loop, auto: presenter ? 0 : so.auto, autoEach: presenter ? null : so.autoEach, // 자동 넘김은 발표 화면 한 곳에서만
         html: function (i) {
           var s = deck.slides[i], st = Model.slideTitle(s);
           return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (st ? ': ' + st : ''), deck: deck, index: i });
@@ -656,13 +671,15 @@
         onchange: function (i, step, max) {
           var moved = i !== lastI; lastI = i; cur = i;
           var s = deck.slides[cur];
-          $('#pos').textContent = (cur + 1) + ' / ' + n + (max ? ' · ' + step + '/' + max : '');
+          var ps = player.pos();
+          $('#pos').textContent = ps.k + ' / ' + ps.n + (ps.hidden ? ' (숨긴 장)' : '') + (max ? ' · ' + step + '/' + max : '');
+          if (tools && moved) tools.slide(cur);
           var notes = $('#notes');
           if (notes && moved) notes.textContent = s.notes || (presenter ? '메모 없음' : '이 장에는 메모가 없습니다.');
           if (presenter) {
-            if (moved) { var nx = deck.slides[cur + 1]; $('#next').innerHTML = nx ? Render.slideHTML(nx, deck.theme, { deck: deck, index: cur + 1 }) : '<div class="pr-end">마지막 장입니다</div>'; }
+            if (moved) { var nj = cur + 1; while (nj < n && so.hidden[nj]) nj++; var nx = deck.slides[nj]; $('#next').innerHTML = nx ? Render.slideHTML(nx, deck.theme, { deck: deck, index: cur + 1 }) : '<div class="pr-end">마지막 장입니다</div>'; }
           } else {
-            $('#prog').style.width = ((cur + 1) / n * 100) + '%';
+            $('#prog').style.width = (ps.k / (ps.n || 1) * 100) + '%';
           }
           history.replaceState(null, '', '#/' + (presenter ? 'presenter' : 'present') + '/' + deck.id + (cur ? '?i=' + cur : ''));
           if (chan && !remote) chan.postMessage({ id: deck.id, i: cur, s: step });
@@ -693,6 +710,12 @@
         notesOn = !notesOn; var el = $('#notes'); el.hidden = !notesOn;
         var b = $('#tnotes'); if (b) b.setAttribute('aria-pressed', String(notesOn));
       }
+      // 자동 넘김 표시(화면 구석): S 키로 멈추고 이어 한다
+      function showAuto() {
+        var a = $('#aind'); if (!a) return;
+        a.hidden = false;
+        a.textContent = player.autoOn ? '자동 넘김 중 (S: 멈춤)' : '자동 넘김 멈춤 (S: 이어 하기)';
+      }
       function showCtrl() {
         var c = $('#ctrl'); if (!c) return;
         c.classList.add('on'); document.body.classList.remove('hide-cursor');
@@ -703,6 +726,8 @@
       function onKey(e) {
         if (document.querySelector('dialog[open]')) return;
         var k = e.key;
+        if (tools && tools.key(e)) return;
+        if ((k === 's' || k === 'S') && !presenter && player.hasAuto()) { player.setAuto(); showAuto(); return; }
         if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].indexOf(k) > -1) {
           if ((k === ' ' || k === 'Enter') && e.target.closest && e.target.closest('button,[data-click],[data-media]')) return;
           e.preventDefault(); next();
@@ -745,6 +770,8 @@
       }
       if (!presenter) {
         $('#tnotes').onclick = toggleNotes;
+        if (window.PtShowTools) tools = PtShowTools({ root: $('#show'), stage: stage, deck: deck, hidden: so.hidden, go: go, menu: menu, toast: toast, cur: function () { return cur; } });
+        $('#ttools').onclick = function () { if (tools) tools.menu(this); };
         $('#tmotion').onclick = toggleMotion;
         $('#fs').onclick = toggleFS;
         $('#exit').onclick = exit;
@@ -753,6 +780,11 @@
         $('#ctrl').addEventListener('focusin', showCtrl);
         showCtrl();
       } else {
+        var nfs = +localStorage.getItem('pt-notes-fs') || 24;
+        var setNfs = function (v) { nfs = clamp(v, 14, 64); $('#notes').style.fontSize = nfs + 'px'; localStorage.setItem('pt-notes-fs', String(nfs)); };
+        setNfs(nfs);
+        $('#nfsm').onclick = function () { setNfs(nfs - 4); };
+        $('#nfsp').onclick = function () { setNfs(nfs + 4); };
         var fmt = function (ms) { var s = Math.floor(ms / 1000); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); };
         tick = setInterval(function () {
           var el = pauseAt ? pauseAt - started - paused : Date.now() - started - paused;
@@ -774,8 +806,10 @@
         document.removeEventListener('keydown', onKey);
         if (chan) chan.removeEventListener('message', onMsg);
         clearTimeout(hideT); clearInterval(tick);
+        if (tools) tools.destroy();
         document.body.classList.remove('hide-cursor');
       };
+      if (!presenter && player.hasAuto()) showAuto();
       player.go(cur, 0);
     });
   }

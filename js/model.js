@@ -14,8 +14,17 @@ var Model = (function () {
     { id: 'triangle', name: '삼각형' }, { id: 'rtriangle', name: '직각삼각형' }, { id: 'diamond', name: '마름모' },
     { id: 'hexagon', name: '육각형' }, { id: 'arrowR', name: '오른쪽 화살표' }, { id: 'arrowL', name: '왼쪽 화살표' },
     { id: 'chevron', name: '갈매기형' }, { id: 'star', name: '별' }, { id: 'callout', name: '말풍선' },
-    { id: 'line', name: '선' }, { id: 'arrowLine', name: '화살표 선' }
+    { id: 'line', name: '선' }, { id: 'arrowLine', name: '화살표 선' },
+    // 도형·선·색 묶음(f-shapes)이 더한 도형
+    { id: 'pill', name: '알약' }, { id: 'pentagon', name: '오각형' }, { id: 'octagon', name: '팔각형' }, { id: 'plus', name: '더하기' },
+    { id: 'parallelogram', name: '평행사변형' }, { id: 'trapezoid', name: '사다리꼴' }, { id: 'ring', name: '고리' }, { id: 'cylinder', name: '원통' },
+    { id: 'arrowU', name: '위 화살표' }, { id: 'arrowD', name: '아래 화살표' }, { id: 'arrowLR', name: '양쪽 화살표' },
+    { id: 'bracketL', name: '왼쪽 대괄호' }, { id: 'bracketR', name: '오른쪽 대괄호' },
+    { id: 'elbow', name: '꺾인 선' }, { id: 'elbowArrow', name: '꺾인 화살표 선' }
   ];
+  // 선으로만 그리는 도형(채우기가 없고 선 색·두께가 기본값을 가진다)
+  var STROKE_ONLY = ['line', 'arrowLine', 'elbow', 'elbowArrow', 'bracketL', 'bracketR'];
+  function strokeOnly(kind) { return STROKE_ONLY.indexOf(kind) > -1; }
 
   /* ---------- 확장 지점: 새 요소 종류(defType), 요소·장·발표에 붙는 새 항목(defField) ---------- */
   var BUILTIN = ['text', 'shape', 'image', 'media'];
@@ -159,10 +168,10 @@ var Model = (function () {
   }
   function shapeEl(kind, x, y, w, h, o) {
     o = o || {};
-    var line = kind === 'line' || kind === 'arrowLine';
+    var line = strokeOnly(kind);
     return { id: uid(), type: 'shape', kind: kind, x: x, y: y, w: w, h: h, rot: 0, html: '',
       fill: o.fill || (line ? 'none' : 'theme:primary'), stroke: o.stroke || (line ? 'theme:ink' : 'none'), sw: o.sw == null ? (line ? 6 : 0) : o.sw,
-      dash: false, r: o.r == null ? 24 : o.r, arrowS: false, arrowE: kind === 'arrowLine', op: 1, shadow: false,
+      dash: false, r: o.r == null ? 24 : o.r, arrowS: false, arrowE: kind === 'arrowLine' || kind === 'elbowArrow', op: 1, shadow: false,
       s: { fs: 40, fw: 700, color: o.textColor || '#ffffff', align: 'center', valign: 'middle', lh: 1.25, ff: 'sans', ls: 0, pad: 16, fi: false, td: '' } };
   }
   function imageEl(src, x, y, w, h, o) {
@@ -264,7 +273,7 @@ var Model = (function () {
     } else if (e.type === 'shape') {
       out = extend(base, { type: 'shape', kind: SHAPES.some(function (k) { return k.id === e.kind; }) ? e.kind : 'rect', html: sanitize(e.html),
         fill: okColor(e.fill, true) ? e.fill : 'theme:primary', stroke: okColor(e.stroke, true) ? e.stroke : 'none', sw: num(e.sw, 0, 0, 80),
-        dash: !!e.dash, r: num(e.r, 24, 0, 2000), arrowS: !!e.arrowS, arrowE: !!e.arrowE, s: st });
+        dash: e.dash === 'dot' || e.dash === 'long' ? e.dash : !!e.dash, r: num(e.r, 24, 0, 2000), arrowS: !!e.arrowS, arrowE: !!e.arrowE, s: st });
     } else if (e.type === 'image') {
       out = extend(base, { type: 'image', src: typeof e.src === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(e.src) ? e.src : '',
         fit: ['cover', 'contain', 'fill'].indexOf(e.fit) > -1 ? e.fit : 'cover', r: num(e.r, 0, 0, 2000), alt: String(e.alt || '').slice(0, 200) });
@@ -366,5 +375,5 @@ var Model = (function () {
     uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
     textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, mediaEl: mediaEl, ytId: ytId, mediaUrlKind: mediaUrlKind, MEDIA_SRC: MEDIA_SRC, MEDIA_MAX: MEDIA_MAX, newSlide: newSlide, layout: layout,
     cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy,
-    defType: defType, defField: defField, cleanDeckFields: cleanDeckFields, deckFields: deckFields, elText: elText, typeDef: function (n) { return TYPES[n] || null; } };
+    defType: defType, defField: defField, cleanDeckFields: cleanDeckFields, deckFields: deckFields, elText: elText, typeDef: function (n) { return TYPES[n] || null; }, strokeOnly: strokeOnly };
 })();

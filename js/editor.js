@@ -8,7 +8,7 @@ var Editor = (function () {
     '#92d050', '#00b050', '#00b0f0', '#0070c0', '#1f5fad', '#002060', '#7030a0', '#e91e63', '#795548', '#607d8b'];
   var SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96, 120, 140, 160]; // pt
   var isLine = function (e) { return e.type === 'shape' && (e.kind === 'line' || e.kind === 'arrowLine'); };
-  var hasText = function (e) { return e && (e.type === 'text' || (e.type === 'shape' && !isLine(e))); };
+  var hasText = function (e) { return e && (e.type === 'text' || (e.type === 'shape' && !isLine(e) && e.kind !== 'elbow' && e.kind !== 'elbowArrow')); };
 
   var TABS = [['home', '홈'], ['insert', '삽입'], ['design', '디자인'], ['show', '슬라이드 쇼'], ['view', '보기']];
   var uses = [];              // Editor.use로 등록된 기능 파일들(편집 화면이 열릴 때마다 불림)
@@ -318,6 +318,8 @@ var Editor = (function () {
     }
     function addShape(kind) {
       var line = kind === 'line' || kind === 'arrowLine';
+      if (kind === 'elbow' || kind === 'elbowArrow') return insert(Model.shapeEl(kind, 710, 420, 500, 240));
+      if (kind === 'bracketL' || kind === 'bracketR') return insert(Model.shapeEl(kind, 880, 340, 160, 400));
       insert(line ? Model.shapeEl(kind, 660, 520, 600, 40) : Model.shapeEl(kind, 760, 390, 400, 300));
     }
     function addImageFile(file, target) {
@@ -629,15 +631,54 @@ var Editor = (function () {
       return p;
     }
     function closePop() { if (closePop.cur) { closePop.cur.off(); closePop.cur.el.remove(); closePop.cur = null; } }
-    function colorPop(anchor, opts, onPick) {
+    // 최근 쓴 색: 기기에 기억(테마 색·없음 제외). 저장소를 못 쓰면 조용히 건너뛴다
+    var RECENT_KEY = 'pt-recent-colors';
+    function recentColors() {
+      try { var a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(a) ? a.filter(function (c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c); }).slice(0, 8) : []; } catch (x) { return []; }
+    }
+    function rememberColor(c) {
+      if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return;
+      c = c.toLowerCase();
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify([c].concat(recentColors().filter(function (q) { return q !== c; })).slice(0, 8))); } catch (x) {}
+    }
+    function hexOf(v) {
+      var m = /^\s*#?([0-9a-fA-F]{6})\s*$/.exec(String(v || ''));
+      return m ? '#' + m[1].toLowerCase() : '';
+    }
+    // opts: { none: '문구', sw: function (두께) } sw가 있으면 아래에 두께 고르기(없음·2·4·8)를 붙인다
+    function colorPop(anchor, opts, onPick0) {
+      var onPick = function (v) {
+        if (/^sw:\d+$/.test(v)) { if (opts.sw) opts.sw(+v.slice(3)); return; }
+        rememberColor(v); onPick0(v);
+      };
+      var rc = recentColors();
       var html = '<p class="pop-h">테마 색</p><div class="sw-row">' + Model.THEME_KEYS.map(function (k) {
         return '<button class="sw" data-v="theme:' + k + '" style="background:' + themeColor(k) + '" title="' + Model.THEME_NAMES[k] + '" aria-label="' + Model.THEME_NAMES[k] + '"></button>';
       }).join('') + '</div><p class="pop-h">표준 색</p><div class="sw-grid">' + PALETTE.map(function (c) {
         return '<button class="sw" data-v="' + c + '" style="background:' + c + '" title="' + c + '" aria-label="' + c + '"></button>';
-      }).join('') + '</div><div class="pop-row">' + (opts.none ? '<button class="btn small ghost" data-v="none">' + esc(opts.none) + '</button>' : '') +
-        '<label class="btn small ghost">직접 고르기<input type="color" hidden></label></div>';
+      }).join('') + '</div>' + (rc.length ? '<p class="pop-h">최근 쓴 색</p><div class="sw-grid sw-recent">' + rc.map(function (c) {
+        return '<button class="sw" data-v="' + c + '" style="background:' + c + '" title="' + c + '" aria-label="최근 ' + c + '"></button>';
+      }).join('') + '</div>' : '') + '<div class="pop-row">' + (opts.none ? '<button class="btn small ghost" data-v="none">' + esc(opts.none) + '</button>' : '') +
+        '<label class="btn small ghost">직접 고르기<input type="color" hidden></label>' +
+        (window.EyeDropper ? '<button class="btn small ghost" data-eye="1">화면에서 색 뽑기</button>' : '') + '</div>' +
+        '<label class="hex-row"><span>색 번호</span><input class="input" data-hex="1" maxlength="8" placeholder="#1f5fad" spellcheck="false" autocomplete="off" aria-label="색 번호 입력"></label>' +
+        (opts.sw ? '<p class="pop-h">두께</p><div class="pop-row sw-w">' + [['0', '없음'], ['2', '2'], ['4', '4'], ['8', '8']].map(function (w) {
+          return '<button class="btn small ghost" data-v="sw:' + w[0] + '">' + w[1] + '</button>';
+        }).join('') + '</div>' : '');
       var p = pop(anchor, html, onPick, 'colors');
       $('input[type=color]', p).addEventListener('change', function () { var v = this.value; closePop(); onPick(v); });
+      var hx = $('[data-hex]', p);
+      // 잘못된 값은 조용히 무시한다
+      hx.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter') return;
+        ev.preventDefault(); var v = hexOf(hx.value);
+        if (v) { closePop(); onPick(v); }
+      });
+      var eb = $('[data-eye]', p);
+      if (eb) eb.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        try { new window.EyeDropper().open().then(function (r) { var v = hexOf(r && r.sRGBHex); if (v) { closePop(); onPick(v); } }, function () {}); } catch (x) {}
+      });
     }
 
     /* ---------- 도형·서식·정렬 명령 ---------- */
@@ -697,13 +738,35 @@ var Editor = (function () {
         { label: '세로 간격 동일하게', run: function () { distribute('v'); } }
       ].concat(arrExtra()));
     }
+    var SHAPE_GROUPS = [
+      ['기본 도형', ['rect', 'round', 'pill', 'ellipse', 'triangle', 'rtriangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'plus', 'parallelogram', 'trapezoid', 'ring', 'cylinder', 'star', 'callout']],
+      ['화살표', ['arrowR', 'arrowL', 'arrowU', 'arrowD', 'arrowLR', 'chevron']],
+      ['선·괄호', ['line', 'arrowLine', 'elbow', 'elbowArrow', 'bracketL', 'bracketR']]
+    ];
     function shapeMenu(anchor) {
-      var html = '<p class="pop-h">도형</p><div class="shape-grid">' + Model.SHAPES.map(function (s) {
-        var demo = Model.shapeEl(s.id, 0, 0, s.id === 'line' || s.id === 'arrowLine' ? 64 : 64, s.id === 'line' || s.id === 'arrowLine' ? 40 : 44, { sw: s.id.indexOf('ine') > 0 ? 3 : 2.5, r: 10 });
+      var used = {};
+      var btn = function (s) {
+        var so = Model.strokeOnly(s.id);
+        var br = s.id.indexOf('racket') > 0, demo = Model.shapeEl(s.id, 0, 0, br ? 22 : 64, so && !br ? 40 : 44, { sw: so ? 3 : 2.5, r: 10 });
         demo.fill = 'none'; demo.stroke = 'currentColor';
-        return '<button class="shape-b" data-v="' + s.id + '" title="' + s.name + '" aria-label="' + s.name + '"><span class="sh-ico">' + Render.shapeSVG(demo).replace(/var\(--ink\)/g, 'currentColor') + '</span></button>';
-      }).join('') + '</div>';
-      pop(anchor, html, function (k) { addShape(k); }, 'shapes');
+        return '<button class="shape-b" data-v="' + s.id + '" title="' + s.name + '" aria-label="' + s.name + '"><span class="sh-ico"' + (br ? ' style="width:22px;margin:0 auto"' : '') + '>' + Render.shapeSVG(demo).replace(/var\(--ink\)/g, 'currentColor') + '</span></button>';
+      };
+      var html = SHAPE_GROUPS.map(function (gr, gi) {
+        var items = gr[1].map(function (id) { used[id] = 1; return Model.SHAPES.filter(function (q) { return q.id === id; })[0]; }).filter(Boolean);
+        // 다른 파일이 더한 도형은 기본 도형 끝에 붙인다
+        if (gi === 0) Model.SHAPES.forEach(function (q) { if (!used[q.id] && !SHAPE_GROUPS[1][1].concat(SHAPE_GROUPS[2][1]).some(function (x) { return x === q.id; })) { used[q.id] = 1; items.push(q); } });
+        return '<p class="pop-h">' + gr[0] + '</p><div class="shape-grid">' + items.map(btn).join('') + '</div>';
+      }).join('');
+      var p = pop(anchor, html, function (k) { addShape(k); }, 'shapes');
+      // 방향키로 옮겨 가며 고른다
+      p.addEventListener('keydown', function (ev) {
+        var d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 7, ArrowUp: -7 }[ev.key];
+        if (!d) return;
+        var bs = [].slice.call(p.querySelectorAll('.shape-b')), i = bs.indexOf(document.activeElement);
+        if (i < 0) return;
+        ev.preventDefault(); var n = i + d;
+        if (n >= 0 && n < bs.length) bs[n].focus();
+      });
     }
     function layoutMenu(anchor) {
       h.menu(anchor, Model.LAYOUTS.map(function (l) { return { label: l.name, run: function () { addSlide(l.id); } }; }));
@@ -989,7 +1052,9 @@ var Editor = (function () {
         case 'foreColor': return colorPop(b, {}, function (v) { textCmd('foreColor', v); });
         case 'hiliteColor': return colorPop(b, { none: '형광펜 없음' }, function (v) { textCmd('hiliteColor', v); });
         case 'fill': return colorPop(b, { none: '채우기 없음' }, function (v) { setProp(selEls().filter(function (x) { return x.type === 'shape'; }), function (x) { x.fill = v; }); });
-        case 'stroke': return colorPop(b, { none: '윤곽선 없음' }, function (v) {
+        case 'stroke': return colorPop(b, { none: '윤곽선 없음', sw: function (n) {
+          setProp(selEls().filter(function (x) { return x.type === 'shape'; }), function (x) { x.sw = n; if (n > 0 && x.stroke === 'none') x.stroke = 'theme:ink'; }, 'shape-sw');
+        } }, function (v) {
           setProp(selEls().filter(function (x) { return x.type === 'shape'; }), function (x) { x.stroke = v; if (v !== 'none' && !x.sw) x.sw = 4; });
         });
         case 'arrange': if (editingId) endEdit(); return arrangeMenu(b);
@@ -1046,10 +1111,11 @@ var Editor = (function () {
           numIn('w', '너비', round(e.w)) + numIn('h', '높이', round(e.h)) + numIn('rot', '회전', e.rot || 0, 1, '도') + '</div>' +
           (e.type === 'text' ? chk('auto', '글에 맞춰 높이 자동', e.auto) : '') + chk('ar', '가로세로 비율 고정', e.ar) + '</div>';
         if (e.type === 'shape') {
-          out += '<div class="pgroup"><h3>' + (isLine(e) ? '선' : '도형') + '</h3><div class="row wrap">' +
-            (isLine(e) ? '' : sw('fill', e.fill, '채우기')) + sw('stroke', e.stroke, isLine(e) ? '선 색' : '윤곽선') + '</div><div class="grid2">' +
+          var so = Model.strokeOnly(e.kind), arr = isLine(e) || e.kind === 'elbow' || e.kind === 'elbowArrow';
+          out += '<div class="pgroup"><h3>' + (so ? '선' : '도형') + '</h3><div class="row wrap">' +
+            (so ? '' : sw('fill', e.fill, '채우기')) + sw('stroke', e.stroke, so ? '선 색' : '윤곽선') + '</div><div class="grid2">' +
             numIn('sw', '두께', e.sw, 1, 'px') + (e.kind === 'round' || e.kind === 'callout' ? numIn('r', '모서리', e.r, 2, 'px') : '') + '</div>' +
-            chk('dash', '점선', e.dash) + (isLine(e) ? chk('arrowS', '시작 화살표', e.arrowS) + chk('arrowE', '끝 화살표', e.arrowE) : '') + '</div>';
+            (arr ? chk('arrowS', '시작 화살표', e.arrowS) + chk('arrowE', '끝 화살표', e.arrowE) : '') + '</div>';
         }
         if (e.type === 'image') {
           out += '<div class="pgroup"><h3>그림</h3><div class="row wrap"><button class="btn ghost small" data-act="img">' + (e.src ? '그림 바꾸기' : '그림 고르기') + '</button>' +

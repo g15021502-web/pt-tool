@@ -80,7 +80,7 @@
   function tableHTML(e, edit) {
     if (!e.cells || !e.cells.length) return '';
     var st = e.st, css = Model.css, esc = Render.esc, r, c, out;
-    out = '<table class="tbl ln-' + st.lines + (st.head ? ' hd' : '') + '" style="font-size:' + st.fs + 'px;color:' + esc(css(st.color)) + ';font-family:' + esc(Render.FF[st.ff].replace(/"/g, "'")) +
+    out = '<table class="tbl ln-' + st.lines + (st.head ? ' hd' : '') + '" style="font-size:' + st.fs + 'px;color:' + esc(css(st.color)) + ';font-family:' + esc(Render.FF[Model.own(Render.FF, st.ff) ? st.ff : 'sans'].replace(/"/g, "'")) +
       ';line-height:' + st.lh + ';--tp:' + st.pad + 'px;--tl:' + esc(css(st.line)) + ';--tw:' + st.lw + 'px;--hf:' + esc(css(st.headFill)) + ';--hc:' + esc(css(st.headColor)) + ';--hl:' + esc(css(st.color)) + '">';
     out += '<colgroup>' + e.cw.map(function (f) { return '<col style="width:' + (f * 100).toFixed(4) + '%">'; }).join('') + '</colgroup><tbody>';
     for (r = 0; r < e.rows; r++) {
@@ -335,10 +335,11 @@
         if (hh > decl + 1) grew = true; else hh = decl;
         acts.push(hh); sum += hh;
       }
-      if (!grew) return;
+      if (!grew) return false;
       e.h = Math.round(sum * 10) / 10;
       e.rh = acts.map(function (v) { return v / sum; });
       n.style.height = e.h + 'px';
+      return true;
     }
     // 구조·서식을 바꾸는 모든 일의 공통 길: 실행 취소 저장 → 바꾸기 → 다시 그리기 → 높이 맞추기
     function change(e, label, fn) {
@@ -647,8 +648,8 @@
           return api.colorPop(b, { none: '채우기 없음' }, function (v) {
             change(e, undefined, function (x) { targetsIn(x, rc).forEach(function (o) { o.cell.fill = v === 'none' ? '' : v; }); });
           });
-        case 'eq-cols': return change(e, undefined, function (x) { x.cw = x.cw.map(function () { return 1 / x.cols; }); });
-        case 'eq-rows': return change(e, undefined, function (x) { x.rh = x.rh.map(function () { return 1 / x.rows; }); });
+        case 'eq-cols': if (lockedTbl(e)) return; return change(e, undefined, function (x) { x.cw = x.cw.map(function () { return 1 / x.cols; }); });
+        case 'eq-rows': if (lockedTbl(e)) return; return change(e, undefined, function (x) { x.rh = x.rh.map(function () { return 1 / x.rows; }); });
       }
     }
 
@@ -703,6 +704,7 @@
       if (!n || n.indexOf('tbl-') !== 0) return false;
       var v = parseFloat(t.value);
       if (!e || !isFinite(v)) return true;
+      if ((n === 'tbl-cw' || n === 'tbl-rh') && lockedTbl(e)) return true;
       var rc = targetRect(e), c0 = rc ? rc.c0 : 0, r0 = rc ? rc.r0 : 0;
       change(e, 'panel:' + n, function (x) {
         if (n === 'tbl-fs') x.st.fs = fnum(v * 2, 32, 4, 400);
@@ -767,6 +769,10 @@
         var e = api.byId(s.id);
         if (!e || e.type !== 'table' || (i === 0 ? s.r1 >= e.rows || s.c1 >= e.cols : s.r >= e.rows || s.c >= e.cols)) { if (i === 0) csel = null; else anchor = null; }
       });
+      // 찾아 바꾸기·불러오기로 칸 글이 길어진 표도 장이 그려질 때 높이를 맞춘다(고른 표만 맞추면 다른 표가 넘친다)
+      var grew = false;
+      api.els().forEach(function (e) { if (e.type === 'table' && fitTable(e)) grew = true; });
+      if (grew) api.changed();
       api.drawOverlay();
     });
     api.hook('overlay', function (g) {
@@ -783,7 +789,7 @@
       if (csel && csel.id === e.id) out += box(rectOf(inRect(e, csel).map(function (o) { return tdAt(e, o.r, o.c); }).filter(Boolean)), 'tbl-sel');
       else if (anchor && anchor.id === e.id && !ed) { var ow = ownerAt(e, anchor.r, anchor.c); if (ow) out += box(rectOf([tdAt(e, ow.r, ow.c)].filter(Boolean)), 'tbl-anc'); }
       if (ed && ed.id === e.id) out += box(rectOf([tdAt(e, ed.r, ed.c)].filter(Boolean)), 'tbl-edbox');
-      if (!ed && !e.rot) {
+      if (!ed && !e.rot && !e.lock) {
         var L = g.ox + e.x * g.s, T = g.oy + e.y * g.s, W = e.w * g.s, H = e.h * g.s;
         var own = ownerGrid(e), cx = [0], cy = [0];
         e.cw.forEach(function (f) { cx.push(cx[cx.length - 1] + f * W); });
@@ -803,9 +809,16 @@
       return out;
     });
 
+    // 잠근 표는 위치·크기를 못 바꾼다(글 고치기·줄 칸 넣기는 된다). 안내 문구는 개체 다루기와 같다
+    function lockedTbl(e) {
+      if (!e || !e.lock) return false;
+      toast('잠긴 요소입니다. 잠금을 풀고 고쳐 주세요'); api.drawPanel();
+      return true;
+    }
     function startHandle(ev, hd) {
       var e = tblEl(); if (!e) return;
       ev.preventDefault();
+      if (lockedTbl(e)) return;
       var kind = hd.dataset.tbh, k = +hd.dataset.k, p0 = api.toSlide(ev.clientX, ev.clientY), started = false;
       var wp = pxW(e), hp = pxH(e), x0 = e.x, y0 = e.y, s = api.G().s || 1;
       var box = api.bbox([e]), others = api.els().filter(function (o) { return o.id !== e.id; });
@@ -887,8 +900,10 @@
       if (api.editingId() || curEd()) return;
       var tg = ev.target;
       if (tg && tg.closest && tg.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+      if (api.canvas.closest('.editor2.sorting')) return;      // 여러 슬라이드 보기에서는 f-slides가 막는다
       var cd = ev.clipboardData, t = cd ? cd.getData('text/plain') : '';
       if (!isGridText(t)) return;
+      if (t === api.clipText()) return;                          // 앱 안에서 방금 복사한 요소의 글이면 핵심의 요소 붙여넣기가 맡는다
       var grid = parseTSV(t);
       if (!grid.length || (grid.length === 1 && grid[0].length < 2)) return;
       ev.preventDefault(); ev.stopImmediatePropagation();

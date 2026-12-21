@@ -146,7 +146,7 @@
     el.className = 'slide'; el.setAttribute('data-theme', id);
     el.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden';
     document.body.appendChild(el);
-    var cs = getComputedStyle(el), fb = (Render.themeColors && (Render.themeColors[id] || Render.themeColors.light)) || {};
+    var cs = getComputedStyle(el), fb = (Render.themeColors && (Model.own(Render.themeColors, id) ? Render.themeColors[id] : Render.themeColors.light)) || {};
     Model.THEME_KEYS.forEach(function (k) {
       out[k] = hex6(cs.getPropertyValue('--' + k)) || hex6(fb[k]) || '000000';
       var o = deck.colors && deck.colors[k];
@@ -157,9 +157,9 @@
   }
   function col(c, th) {
     if (!c || c === 'none') return null;
-    if (c.indexOf('theme:') === 0) return th[c.slice(6)] || null;
+    if (c.indexOf('theme:') === 0) return Model.own(th, c.slice(6)) && th[c.slice(6)] || null;
     var v = /^var\(--([a-z]+)\)/.exec(c);
-    if (v) return th[v[1]] || null;
+    if (v) return Model.own(th, v[1]) && th[v[1]] || null;
     return hex6(c) || namedColor(c);
   }
   function solid(hex, alpha) {
@@ -167,7 +167,7 @@
   }
 
   var FONTS = { sans: 'Pretendard', serif: 'Noto Serif KR', mono: 'D2Coding' };
-  function fontXML(ff) { var f = xs(FONTS[ff] || FONTS.sans); return '<a:latin typeface="' + f + '"/><a:ea typeface="' + f + '"/><a:cs typeface="' + f + '"/>'; }
+  function fontXML(ff) { var f = xs(Model.own(FONTS, ff) ? FONTS[ff] : FONTS.sans); return '<a:latin typeface="' + f + '"/><a:ea typeface="' + f + '"/><a:cs typeface="' + f + '"/>'; }
 
   /* ================= 글 → 문단·글자 묶음 ================= */
   // tc = { th, link(href) → 관계 번호, base: { fs, fw, color(hex), ff, ls, fi, td, align, lh, alpha } }
@@ -248,6 +248,14 @@
       var kind = ul.tagName === 'OL' ? 'ol' : 'ul', level = st.list ? st.list.level + 1 : 0, scale = st.list ? st.scale * 0.84 : st.scale, idx = 0;
       Array.prototype.forEach.call(ul.childNodes, function (li) {
         if (li.nodeType !== 1) return;
+        if (li.tagName === 'UL' || li.tagName === 'OL') {
+          // 글 고치기에서 들여쓰면 목록 안에 목록이 li 밖에 곧바로 들어간다. 앱 화면은 이것도 한 단계 아래(.84em)로 그린다
+          var stn = blockSt(li, st), rpn = styleRp(li, rp, tc);
+          stn.list = { kind: kind, level: level, idx: idx, nested: !!st.list }; stn.scale = scale; stn.li = { used: true };
+          if (st.list) rpn.px = rpn.px * 0.84;
+          walkList(li, stn, rpn);
+          return;
+        }
         if (li.tagName !== 'LI') { walk([li], st, rp); return; }
         var st2 = blockSt(li, st);
         st2.list = { kind: kind, level: level, idx: idx, nested: !!st.list }; st2.scale = scale; st2.li = { used: false };
@@ -306,7 +314,7 @@
       for (k = 0; k <= lvl; k++) { padL = 1.25 * base.fs * S0 * Math.pow(0.84, k); marPx += padL; }
       if (p.list) indPx = -padL;
     }
-    at += ' algn="' + (ALGN[st.align] || 'l') + '"';
+    at += ' algn="' + (Model.own(ALGN, st.align) ? ALGN[st.align] : 'l') + '"';
     if (marPx) at += ' marL="' + E(marPx) + '"';
     if (indPx) at += ' indent="' + E(indPx) + '"';
     if (base.lh) inn += '<a:lnSpc><a:spcPct val="' + Math.round(clamp(base.lh / 1.2, 0.5, 4) * 100000) + '"/></a:lnSpc>';
@@ -338,7 +346,7 @@
 
   /* ================= 장 하나를 만드는 데 쓰는 상태 ================= */
   function newSlideCtx(pk, idx) {
-    var sc = { pk: pk, idx: idx, th: pk.th, deck: pk.deck, nid: 2, rels: [], relMap: {}, anim: [], inGroup: {}, idxEl: 0 };
+    var sc = { pk: pk, idx: idx, th: pk.th, deck: pk.deck, nid: 2, rels: [], relMap: Object.create(null), anim: [], inGroup: Object.create(null), idxEl: 0 };
     sc.id = function () { return sc.nid++; };
     // 관계(rels): 같은 대상은 한 번만. rId1은 레이아웃이 쓴다.
     sc.rel = function (type, target, ext) {
@@ -511,7 +519,7 @@
     var th = sc.th, s = e.s || {}, k = e.kind, alpha = e.op < 1 ? e.op : null;
     if (isConnector(k)) {
       var lw = Math.max(1, num(e.sw, 6)), hex = col(e.stroke, th) || th.ink, elb = k === 'elbow' || k === 'elbowArrow';
-      var ah = HEADS[e.ah] || 'triangle';
+      var ah = Model.own(HEADS, e.ah) ? HEADS[e.ah] : 'triangle';
       var head = e.arrowS ? '<a:headEnd type="' + ah + '" w="med" len="med"/>' : '', tail = e.arrowE ? '<a:tailEnd type="' + ah + '" w="med" len="med"/>' : '';
       var ln = lnXML(hex, lw, { dash: e.dash, alpha: alpha, head: head, tail: tail, cap: e.arrowS || e.arrowE ? 'flat' : 'rnd' });
       var fl = { rot: e.rot, flipH: e.flipH, flipV: e.flipV };
@@ -669,7 +677,7 @@
 
   // 같은 gid를 가진 요소를 하나의 그룹으로 묶는다(같은 장에서 둘 이상일 때만)
   function elementsXML(els, sc) {
-    var groups = {}, seen = {}, out = '', chain = Promise.resolve();
+    var groups = Object.create(null), seen = Object.create(null), out = '', chain = Promise.resolve();
     els.forEach(function (e) { if (e.gid) (groups[e.gid] = groups[e.gid] || []).push(e); });
     els.forEach(function (e) {
       chain = chain.then(function () {
@@ -717,7 +725,7 @@
   var TR = { fade: '<p:fade/>', push: '<p:push dir="l"/>', wipe: '<p:wipe dir="l"/>', zoom: '<p:zoom dir="in"/>', cover: '<p:cover dir="l"/>', uncover: '<p:pull dir="l"/>', cube: '<p:fade/>', flip: '<p:fade/>' };
   function transitionXML(s, sc) {
     if (!s.tr || s.tr.t === 'none') return '';
-    var inner = TR[s.tr.t] || TR.fade, d = num(s.tr.d, 300);
+    var inner = Model.own(TR, s.tr.t) ? TR[s.tr.t] : TR.fade, d = num(s.tr.d, 300);
     if (s.tr.t === 'cube' || s.tr.t === 'flip') warn(sc, '입체(3D) 넘김 효과는 서서히 넘기기로 바꿨습니다');
     return '<p:transition spd="' + (d <= 300 ? 'fast' : d <= 600 ? 'med' : 'slow') + '">' + inner + '</p:transition>';
   }
@@ -828,7 +836,7 @@
   // opts: { anim(나타나기 효과 넣기), onProgress(done, total, text) }. 돌려주는 Blob에 ptWarnings(바뀐 점 목록)가 붙는다.
   function build(deck, opts) {
     opts = opts || {};
-    var pk = { deck: deck, th: deckTheme(deck), opts: opts, media: [], imgCache: {}, warn: {} };
+    var pk = { deck: deck, th: deckTheme(deck), opts: opts, media: [], imgCache: Object.create(null), warn: Object.create(null) };
     var slides = deck.slides || [], total = slides.length, out = [], chain = Promise.resolve();
     var tick = function (i, t) { if (opts.onProgress) opts.onProgress(i, total, t); return sleep(0); };
     slides.forEach(function (s, i) {

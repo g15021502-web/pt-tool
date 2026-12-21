@@ -238,7 +238,7 @@ function PtPlayer(stage, opt) {
     notify();
   }
   function transition(old, nw, dir, tr) {
-    var t = tr.t, d = tr.d != null ? tr.d : (TRD[t] || 300);
+    var t = tr.t, d = tr.d != null ? tr.d : (Object.prototype.hasOwnProperty.call(TRD, t) && TRD[t] ? TRD[t] : 300);
     var done = function () { if (old && old.parentNode) old.parentNode.removeChild(old); stage.style.perspective = ''; nw.style.zIndex = ''; };
     if (!old || !dir || t === 'none' || !d || !canAnim) return done();
     if (opt.reduce) { t = 'fade'; d = 150; }

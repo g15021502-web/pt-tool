@@ -236,7 +236,7 @@
     var run = function () {
       var res = { up: 0, down: 0, del: 0 };
       return Promise.all([GH.list(), Store.all()]).then(function (v) {
-        var remote = {}, locals = v[1] || [];
+        var remote = Object.create(null), locals = v[1] || [];
         v[0].forEach(function (f) { var id = ghId(f.name); if (id) remote[id] = f; });
         var steps = [];
         // 이 기기에서 지운 발표는 저장소에서도 지운다
@@ -440,6 +440,11 @@
         draw();
       });
     }
+    // 한 발표의 첫 장을 그리다 오류가 나도 그 발표만 빈 그림으로 두고 목록은 이어서 그린다
+    function thumbHTML(d) {
+      try { return Render.slideHTML(d.slides[0] || Model.newSlide(), d.theme, { deck: d, index: 0 }); }
+      catch (x) { if (window.console) console.warn(x); return ''; }
+    }
     function draw() {
       var q = $('#q').value.trim().toLowerCase();
       var list = decks.filter(function (d) { return !q || d.title.toLowerCase().indexOf(q) > -1; });
@@ -457,7 +462,7 @@
       if (!list.length) { dl.innerHTML = '<li class="empty"><p>"' + esc(q) + '"이 들어간 제목이 없습니다.</p></li>'; return; }
       dl.innerHTML = list.map(function (d) {
         return '<li class="deck-row" data-id="' + d.id + '">' +
-          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + Render.slideHTML(d.slides[0] || Model.newSlide(), d.theme, { deck: d, index: 0 }) + '</a>' +
+          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + thumbHTML(d) + '</a>' +
           '<div class="deck-meta"><a class="deck-title" href="#/edit/' + d.id + '">' + esc(d.title) + '</a>' +
           '<span class="deck-sub">' + d.slides.length + '장, ' + fmtDate(d.updatedAt) + ' 고침</span></div>' +
           '<div class="deck-act"><a class="btn ghost" href="#/edit/' + d.id + '">편집</a>' +
@@ -484,7 +489,10 @@
         } },
         { label: '복제', run: function () {
           var c = JSON.parse(JSON.stringify(d)); c.id = uid(); c.title = d.title + ' 사본'; c.createdAt = c.updatedAt = Date.now();
-          c.slides.forEach(function (s) { s.id = uid(); }); delete c.gh; delete c.sample;
+          var smap = Object.create(null);
+          c.slides.forEach(function (s) { var n = uid(); smap[s.id] = n; s.id = n; }); delete c.gh; delete c.sample;
+          // 장 id가 모두 바뀌므로 「이 장으로 가기」 연결도 새 id로
+          c.slides.forEach(function (s) { (s.els || []).forEach(function (e) { if (e.act && e.act.t === 'go' && smap[e.act.to]) e.act.to = smap[e.act.to]; }); });
           Store.put(c).then(load).then(function () { toast('복제했습니다'); });
         } },
         '-',

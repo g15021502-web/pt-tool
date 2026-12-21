@@ -92,6 +92,12 @@
       return l.length === 1 && l[0].type === 'image' && l[0].src ? l[0] : null;
     }
     function images(list) { return list.filter(function (x) { return x.type === 'image'; }); }
+    // 잠근 그림은 자르기·원래대로(크기·위치가 바뀌는 일)를 막는다. 안내 문구는 개체 다루기와 같다
+    function unlockedOf(list) {
+      var ok = list.filter(function (x) { return !x.lock; });
+      if (ok.length < list.length) api.h.toast('잠긴 요소입니다. 잠금을 풀고 고쳐 주세요');
+      return ok;
+    }
 
     /* ----- 자르기 상태 ----- */
     function ratioVal() {
@@ -106,6 +112,7 @@
     }
     function startCrop(e) {
       if (st || !e || e.type !== 'image' || !e.src) return;
+      if (e.lock) { unlockedOf([e]); return; }
       if (api.editingId()) api.endEdit();
       var im = new Image();
       im.onload = function () {
@@ -296,6 +303,7 @@
       if (b.dataset.seg === 'picture-ratio') { setRatio(b.dataset.v); return true; }
       if (b.dataset.act === 'ratio' && e && e.crop) {     // 자른 그림의 원래 비율
         var c = e.crop, im = new Image();
+        if (e.lock) { unlockedOf([e]); return true; }
         im.onload = function () { api.setProp([e], function (x) { x.h = api.round(x.w * (c.h * im.naturalHeight) / (c.w * im.naturalWidth)); }); };
         im.src = e.src; return true;
       }
@@ -304,9 +312,9 @@
       if (a === 'crop-end') { confirmCrop(); return true; }
       if (a === 'crop-cancel') { cancelCrop(); return true; }
       var imgs = images(list);
-      if (a === 'crop-clear') { api.setProp(imgs.filter(function (x) { return x.crop; }), function (x) { uncrop(x, rotPt); }, 'picture-uncrop'); return true; }
+      if (a === 'crop-clear') { api.setProp(unlockedOf(imgs.filter(function (x) { return x.crop; })), function (x) { uncrop(x, rotPt); }, 'picture-uncrop'); return true; }
       if (a === 'flt-clear') { api.setProp(imgs, function (x) { delete x.flt; }, 'picture-flt'); return true; }
-      if (a === 'reset') { api.setProp(imgs, function (x) { resetOne(x, rotPt); }, 'picture-reset'); return true; }
+      if (a === 'reset') { api.setProp(unlockedOf(imgs), function (x) { resetOne(x, rotPt); }, 'picture-reset'); return true; }
       return false;
     });
     api.panel.on('input', function (ev, list) {
@@ -343,8 +351,8 @@
       var e = list.length === 1 && list[0].type === 'image' && list[0].src ? list[0] : null;
       if (!e) return [];
       var out = [{ label: '자르기', run: function () { startCrop(e); } }];
-      if (e.crop) out.push({ label: '자르기 지우기', run: function () { api.setProp([e], function (x) { uncrop(x, rotPt); }, 'picture-uncrop'); } });
-      if (modified(e)) out.push({ label: '그림 원래대로', run: function () { api.setProp([e], function (x) { resetOne(x, rotPt); }, 'picture-reset'); } });
+      if (e.crop) out.push({ label: '자르기 지우기', run: function () { api.setProp(unlockedOf([e]), function (x) { uncrop(x, rotPt); }, 'picture-uncrop'); } });
+      if (modified(e)) out.push({ label: '그림 원래대로', run: function () { api.setProp(unlockedOf([e]), function (x) { resetOne(x, rotPt); }, 'picture-reset'); } });
       return out;
     });
     api.keys.add(function (ev, state) {

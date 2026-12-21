@@ -92,7 +92,7 @@
 
   /* ---------- 작은 도우미 ---------- */
   function esc(s) { return Render.esc(s); }
-  function baseColors(id) { return T[id] || T.light; }
+  function baseColors(id) { return Model.own(T, id) ? T[id] : T.light; }
   function today() {
     var d = new Date();
     return d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.';
@@ -142,7 +142,7 @@
           preview(baseColors(t.id)) + '<span class="dz-nm">' + esc(t.name) + (on ? ' (지금)' : '') + '</span></button>';
       }).join('') + '</div>';
       api.pop(anchor, html, function (id) {
-        if (id === deck.theme || !NAMES[id]) return;
+        if (id === deck.theme || !Model.own(NAMES, id)) return;
         api.push(); deck.theme = id; api.changed(true); api.redrawAll();
       }, 'dz-themes');
     }
@@ -202,7 +202,27 @@
     }
 
     /* ----- 배경을 모든 장에 ----- */
+    // 공통 요소 편집 중에는 장 배경을 바꿀 수 없다(그때의 「이 장」은 공통 요소 목록이라 모든 장 배경이 지워진다)
+    var BG_CMDS = ['bgColor', 'bgImage', 'design-bgall'];
+    function bgLocked() {
+      if (!api.inAlt()) return false;
+      api.h.toast('공통 요소 편집을 마친 뒤에 바꿀 수 있습니다');
+      return true;
+    }
+    api.rb.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-c]');
+      if (!b || BG_CMDS.indexOf(b.dataset.c) < 0 || !bgLocked()) return;
+      ev.stopPropagation(); ev.preventDefault();
+    }, true);
+    function syncBgLock() {
+      var off = api.inAlt();
+      BG_CMDS.forEach(function (c) {
+        var b = api.rb.querySelector('[data-c=' + c + ']'); if (!b) return;
+        if (off) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+      });
+    }
     function bgAll() {
+      if (bgLocked()) return;
       ensureNotEditing();
       var s = api.slide(), bg = s.bg || '', img = s.bgImage || '';
       api.push();
@@ -252,6 +272,7 @@
       function () {
         var b = api.rb.querySelector('[data-c=themeMenu]');
         if (b) { b.title = '발표 전체 색 조합 고르기'; b.setAttribute('aria-haspopup', 'true'); }
+        syncBgLock();
       });
     api.ribbon.add('insert',
       '<div class="rg">' + btn('design-footer-ins', 'dz-footer', '바닥글', '쪽 번호·날짜·바닥글 글') + '</div>',
@@ -262,7 +283,7 @@
     api.panel.themeBox(function () {
       var n = deck.colors ? Object.keys(deck.colors).length : 0;
       return '<button class="dz-cur" data-design="themes" aria-haspopup="true">' + preview(baseColors(deck.theme)) +
-        '<span class="dz-nm">' + esc(NAMES[deck.theme] || '') + '</span><span class="dz-go">고르기</span></button>' +
+        '<span class="dz-nm">' + esc(Model.own(NAMES, deck.theme) ? NAMES[deck.theme] : '') + '</span><span class="dz-go">고르기</span></button>' +
         '<div class="row wrap"><button class="btn ghost small" data-design="colors">색 바꾸기</button>' +
         (n ? '<button class="btn ghost small" data-design="colors-reset">테마 색으로 되돌리기</button>' : '') + '</div>' +
         (n ? '<p class="hint">직접 바꾼 색 ' + n + '가지가 쓰이고 있습니다.</p>' : '');
@@ -270,7 +291,7 @@
     api.panel.add(function (list) {
       if (list.length) return '';
       return '<div class="pgroup"><h3>배경과 바닥글</h3><div class="row wrap">' +
-        '<button class="btn ghost small" data-design="bgall">배경을 모든 장에 적용</button>' +
+        '<button class="btn ghost small" data-design="bgall"' + (api.inAlt() ? ' aria-disabled="true"' : '') + '>배경을 모든 장에 적용</button>' +
         '<button class="btn ghost small" data-design="footer">바닥글 설정</button></div>' +
         '<label class="chk"><input type="checkbox" data-design="nofooter"' + (api.slide().noFooter ? ' checked' : '') + '> 이 장에는 바닥글 숨기기</label>' +
         (deck.footer ? '' : '<p class="hint">바닥글을 먼저 설정하면 이 장에서 숨길 수 있습니다.</p>') + '</div>';

@@ -6,6 +6,8 @@ var Model = (function () {
   'use strict';
 
   var W = 1920, H = 1080;
+  // 파일에서 온 문자열로 객체를 조회할 때는 꼭 이것으로 확인한다("constructor" 같은 이름이 통과하지 않게)
+  function own(o, k) { return o != null && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
   var THEME_KEYS = ['ink', 'muted', 'primary', 'accent', 'bg', 'soft', 'line'];
   var THEME_NAMES = { ink: '글자', muted: '보조 글자', primary: '주색', accent: '강조', bg: '바탕', soft: '옅은 면', line: '선' };
   var FONTS = { sans: '고딕', serif: '명조', mono: '고정폭' };
@@ -55,7 +57,7 @@ var Model = (function () {
   function deckFields() { return FIELDS.deck.map(function (f) { return f.name; }); }
   // 요소 안의 글(찾기·제목·이름용). 기본 종류는 html, 등록된 종류는 def.plain
   function elText(e) {
-    var d = e && TYPES[e.type];
+    var d = e && own(TYPES, e.type) ? TYPES[e.type] : null;
     if (d) { try { return d.plain ? String(d.plain(e) || '') : ''; } catch (x) { return ''; } }
     return e && e.html ? plain(e.html) : '';
   }
@@ -116,7 +118,7 @@ var Model = (function () {
       Array.prototype.forEach.call(node.childNodes, function (n) {
         if (n.nodeType === 3) { out.appendChild(document.createTextNode(n.nodeValue)); return; }
         if (n.nodeType !== 1) return;
-        var tag = TAGS[n.tagName];
+        var tag = own(TAGS, n.tagName) ? TAGS[n.tagName] : '';
         if (!tag) {
           if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|TEMPLATE|SVG|MATH|IMG|VIDEO|AUDIO|LINK|META|INPUT|TEXTAREA|SELECT|BUTTON)$/.test(n.tagName)) return;
           walk(n, out); return;   // 모르는 태그는 벗기고 안의 글만 남긴다
@@ -139,7 +141,7 @@ var Model = (function () {
           if (n.tagName === 'FONT') {
             var col = n.getAttribute('color'), sz = n.getAttribute('size');
             if (col && /^#[0-9a-f]{3,6}$/i.test(col) && !(drop && drop.indexOf('color') > -1)) st += (st ? ';' : '') + 'color:' + col;
-            if (sz && FONT_SIZE[sz] && !(drop && drop.indexOf('font-size') > -1)) st += (st ? ';' : '') + 'font-size:' + FONT_SIZE[sz] + 'px';
+            if (sz && own(FONT_SIZE, sz) && !(drop && drop.indexOf('font-size') > -1)) st += (st ? ';' : '') + 'font-size:' + FONT_SIZE[sz] + 'px';
           }
           if (st) e.setAttribute('style', st);
           walk(n, e);
@@ -196,7 +198,8 @@ var Model = (function () {
   /* 영상·소리. 파일은 src(data: 주소)에, 인터넷 영상은 url에 둔다.
      play: auto(장이 열리면) / step(클릭 순서에 맞춰, pstep번째 클릭) / manual(직접 누르기)
      bg: 소리를 다음 장에서도 이어 틂(소리만). icon: 발표 때 소리 아이콘 보이기 */
-  var MEDIA_SRC = /^data:(video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp3|mp4|aac|ogg|wav|x-wav|wave|webm|x-m4a|m4a|flac));base64,/i;
+  var MEDIA_SRC = /^data:(video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp3|mp4|aac|ogg|wav|x-wav|wave|webm|x-m4a|m4a|flac));base64,[A-Za-z0-9+\/]*={0,2}$/i;   // 본문은 base64 글자만(뒤에 CSS·주소를 끼워 넣지 못하게)
+  var IMG_SRC = /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/]*={0,2}$/i;
   var MEDIA_MAX = 15 * 1024 * 1024; // 파일 하나 15 MB까지
   function ytId(u) {
     var m = /^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(u || '');
@@ -280,7 +283,7 @@ var Model = (function () {
     var s = e.s || {};
     var st = { fs: num(s.fs, 44, 4, 1000), fw: [300, 400, 500, 600, 700, 800].indexOf(+s.fw) > -1 ? +s.fw : 400,
       color: okColor(s.color) ? s.color : 'theme:ink', align: ['left', 'center', 'right', 'justify'].indexOf(s.align) > -1 ? s.align : 'left',
-      valign: ['top', 'middle', 'bottom'].indexOf(s.valign) > -1 ? s.valign : 'top', lh: num(s.lh, 1.3, 0.8, 3), ff: FONTS[s.ff] ? s.ff : 'sans',
+      valign: ['top', 'middle', 'bottom'].indexOf(s.valign) > -1 ? s.valign : 'top', lh: num(s.lh, 1.3, 0.8, 3), ff: own(FONTS, s.ff) ? s.ff : 'sans',
       ls: num(s.ls, 0, -0.2, 0.5), pad: num(s.pad, 8, 0, 200), fi: !!s.fi, td: ['', 'underline', 'line-through'].indexOf(s.td) > -1 ? s.td : '' };
     if (+s.ps > 0) st.ps = Math.round(num(s.ps, 0, 0, 3) * 100) / 100;   // 문단 사이 간격(em). 없으면 예전과 같다
     var out;
@@ -291,7 +294,7 @@ var Model = (function () {
         fill: okColor(e.fill, true) ? e.fill : 'theme:primary', stroke: okColor(e.stroke, true) ? e.stroke : 'none', sw: num(e.sw, 0, 0, 80),
         dash: e.dash === 'dot' || e.dash === 'long' ? e.dash : !!e.dash, r: num(e.r, 24, 0, 2000), arrowS: !!e.arrowS, arrowE: !!e.arrowE, s: st });
     } else if (e.type === 'image') {
-      out = extend(base, { type: 'image', src: typeof e.src === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(e.src) ? e.src : '',
+      out = extend(base, { type: 'image', src: typeof e.src === 'string' && IMG_SRC.test(e.src) ? e.src : '',
         fit: ['cover', 'contain', 'fill'].indexOf(e.fit) > -1 ? e.fit : 'cover', r: num(e.r, 0, 0, 2000), alt: String(e.alt || '').slice(0, 200) });
     } else if (e.type === 'media') {
       var kind = e.kind === 'audio' ? 'audio' : 'video';
@@ -302,7 +305,7 @@ var Model = (function () {
         loop: !!e.loop, muted: kind === 'video' && !!e.muted, bg: kind === 'audio' && !!e.bg, icon: e.icon !== false,
         alt: String(e.alt || '').slice(0, 200) });
       if (out.play === 'step') out.pstep = Math.round(num(e.pstep, 1, 1, 50));
-    } else if (TYPES[e.type]) {
+    } else if (own(TYPES, e.type)) {
       var got = null;
       try { got = TYPES[e.type].clean(e, base); } catch (x) { got = null; }
       if (!got || typeof got !== 'object') return null;
@@ -346,16 +349,16 @@ var Model = (function () {
     if (!s || typeof s !== 'object') return newSlide();
     if (!Array.isArray(s.els)) {
       // 1판 슬라이드 → 레이아웃으로 바꿔 요소를 만든다
-      var ns = newSlide(layout(OLD[s.layout] || 'content', {
+      var ns = newSlide(layout(own(OLD, s.layout) ? OLD[s.layout] : 'content', {
         title: str(s.title), body: str(s.body), caption: str(s.caption), number: str(s.number), label: str(s.label), label2: str(s.label2), body2: str(s.body2),
-        image: typeof s.image === 'string' && /^data:image\//.test(s.image) ? s.image : '', fit: s.fit === 'contain' ? 'contain' : 'cover', alt: str(s.alt)
+        image: typeof s.image === 'string' && IMG_SRC.test(s.image) ? s.image : '', fit: s.fit === 'contain' ? 'contain' : 'cover', alt: str(s.alt)
       }));
       if (typeof s.id === 'string') ns.id = s.id;
       ns.notes = str(s.notes);
       return cleanSlide(ns);
     }
     var ns2 = { id: typeof s.id === 'string' && /^[a-z0-9]{4,40}$/.test(s.id) ? s.id : uid(),
-      bg: okColor(s.bg) ? s.bg : '', bgImage: typeof s.bgImage === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(s.bgImage) ? s.bgImage : '',
+      bg: okColor(s.bg) ? s.bg : '', bgImage: typeof s.bgImage === 'string' && IMG_SRC.test(s.bgImage) ? s.bgImage : '',
       notes: str(s.notes).slice(0, 20000), els: s.els.map(cleanEl).filter(Boolean),
       tr: s.tr && TRANS.some(function (t) { return t.id === s.tr.t; }) ? { t: s.tr.t, d: Math.round(num(s.tr.d, trDur(s.tr.t), 0, 3000)) } : undefined };
     moveFields('slide', s, ns2);
@@ -375,7 +378,7 @@ var Model = (function () {
     for (var i = 0; i < (s.els || []).length; i++) {
       var e = s.els[i];
       if ((e.type === 'text' || e.type === 'shape') && e.html) { var t = plain(e.html); if (t) return t.slice(0, 80); }
-      else if (TYPES[e.type]) { var t2 = elText(e).replace(/\s+/g, ' ').trim(); if (t2) return t2.slice(0, 80); }
+      else if (own(TYPES, e.type)) { var t2 = elText(e).replace(/\s+/g, ' ').trim(); if (t2) return t2.slice(0, 80); }
     }
     return '';
   }
@@ -389,7 +392,7 @@ var Model = (function () {
 
   return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS, TRANS: TRANS, ANIMS: ANIMS, EXITS: EXITS, EMPHS: EMPHS, trDur: trDur,
     uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
-    textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, mediaEl: mediaEl, ytId: ytId, mediaUrlKind: mediaUrlKind, MEDIA_SRC: MEDIA_SRC, MEDIA_MAX: MEDIA_MAX, newSlide: newSlide, layout: layout,
+    textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, mediaEl: mediaEl, ytId: ytId, mediaUrlKind: mediaUrlKind, MEDIA_SRC: MEDIA_SRC, IMG_SRC: IMG_SRC, MEDIA_MAX: MEDIA_MAX, newSlide: newSlide, layout: layout,
     cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy,
-    defType: defType, defField: defField, cleanDeckFields: cleanDeckFields, deckFields: deckFields, elText: elText, typeDef: function (n) { return TYPES[n] || null; }, strokeOnly: strokeOnly };
+    defType: defType, defField: defField, cleanDeckFields: cleanDeckFields, deckFields: deckFields, elText: elText, typeDef: function (n) { return own(TYPES, n) ? TYPES[n] : null; }, own: own, strokeOnly: strokeOnly };
 })();

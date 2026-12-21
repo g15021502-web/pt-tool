@@ -33,6 +33,10 @@
     '.slide .el.flip-h>svg,.slide .el.flip-h>img{transform:scaleX(-1)}' +
     '.slide .el.flip-v>svg,.slide .el.flip-v>img{transform:scaleY(-1)}' +
     '.slide .el.flip-h.flip-v>svg,.slide .el.flip-h.flip-v>img{transform:scale(-1,-1)}' +
+    // 자른 그림(f-picture)은 img가 .pc-fr 틀 안에 있어 틀째 뒤집는다
+    '.slide .el.flip-h>.pc-fr{transform:scaleX(-1)}' +
+    '.slide .el.flip-v>.pc-fr{transform:scaleY(-1)}' +
+    '.slide .el.flip-h.flip-v>.pc-fr{transform:scale(-1,-1)}' +
     '.slide.editing .el.off{opacity:.3!important;outline:2px dashed var(--muted);outline-offset:2px}'
   );
 
@@ -335,7 +339,7 @@
         tbtn('arr-up', key, nm + ' 앞으로', '', '▲') + tbtn('arr-down', key, nm + ' 뒤로', '', '▼') + '</li>';
     }
     function paneHTML() {
-      var l = api.els(), sel = api.sel(), seen = {}, rows = '';
+      var l = api.els(), sel = api.sel(), seen = Object.create(null), rows = '';
       for (var i = l.length - 1; i >= 0; i--) {
         var e = l[i];
         if (inGroup(e)) {

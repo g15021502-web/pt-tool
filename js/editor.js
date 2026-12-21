@@ -45,6 +45,7 @@ var Editor = (function () {
     var cur = h.clamp(+ctx.q.i || 0, 0, deck.slides.length - 1);
     var sel = [], editingId = null, savedRange = null, pendingPx = 0, lastTap = {}, hist = { u: [], r: [], last: '', t: 0 };
     var dragFrom = null;
+    var alt = null;             // 공통 요소 편집처럼 장 대신 다른 목록을 고치는 상태 { get(), panel() } (api.setAlt)
     // 기능 파일(Editor.use)이 등록하는 것들. 편집 화면이 열릴 때마다 새로 만든다.
     var X = { cmds: {}, syncs: [], panels: [], on: { click: [], change: [], input: [] }, ctx: [], keys: [], exp: [],
       hooks: { sel: [], overlay: [], pointerdown: [], dblclick: [], draw: [], teardown: [] } };
@@ -179,7 +180,7 @@ var Editor = (function () {
     function histUI() { $('#undo').disabled = !hist.u.length; $('#redo').disabled = !hist.r.length; }
 
     /* ---------- 자료 도우미 ---------- */
-    function slide() { return deck.slides[cur]; }
+    function slide() { return alt ? alt.get() : deck.slides[cur]; }
     function els() { return slide().els; }
     function byId(id) { var l = deck.slides[cur] ? els() : []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function selEls() { return sel.map(byId).filter(Boolean); }
@@ -1088,7 +1089,8 @@ var Editor = (function () {
     }
     function drawPanel() {
       var list = selEls(), out = extPanel(list, true), mid = extPanel(list, false);
-      if (!list.length) {
+      if (!list.length && alt && alt.panel) { out += safe(alt.panel, [], '') || ''; }
+      else if (!list.length) {
         var s = slide();
         out += '<div class="pgroup"><h3>슬라이드 ' + (cur + 1) + '</h3>' +
           '<div class="row wrap">' + sw('bg', s.bg || 'theme:bg', '배경색') +
@@ -1282,7 +1284,7 @@ var Editor = (function () {
       return out;
     }
     function common(e) {
-      return fxPanel(selEls()) + '<div class="pgroup"><h3>효과</h3><label class="lbl">투명도 <input type="range" min="0" max="100" step="5" data-n="op" value="' + Math.round((1 - (e.op == null ? 1 : e.op)) * 100) + '"></label>' +
+      return (alt ? '' : fxPanel(selEls())) + '<div class="pgroup"><h3>효과</h3><label class="lbl">투명도 <input type="range" min="0" max="100" step="5" data-n="op" value="' + Math.round((1 - (e.op == null ? 1 : e.op)) * 100) + '"></label>' +
         chk('shadow', '그림자', e.shadow) + '</div>' +
         '<div class="pgroup"><h3>순서와 편집</h3><div class="row wrap">' +
         '<button class="btn ghost small" data-arr="front">맨 앞으로</button><button class="btn ghost small" data-arr="back">맨 뒤로</button>' +
@@ -1563,6 +1565,7 @@ var Editor = (function () {
     };
     var api = {
       deck: deck, h: h, canvas: canvas, panel: panel, rb: rb, thumbs: thumbs, $: $, $$: $$, esc: esc,
+      setAlt: function (o) { alt = o || null; }, inAlt: function () { return !!alt },
       cur: function () { return cur; }, setCur: selectSlide, slide: slide, els: els, byId: byId,
       sel: function () { return sel.slice(); }, setSel: setSel, selEls: selEls, node: node, editingId: function () { return editingId; },
       beginEdit: beginEdit, endEdit: endEdit, push: push, changed: changed, undo: undo, redo: redo,

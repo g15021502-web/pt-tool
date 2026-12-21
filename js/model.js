@@ -289,6 +289,7 @@ var Model = (function () {
     // 나타나기 효과: 몇 번째 클릭에 어떤 모양으로
     if (e.anim && ANIMS.some(function (a) { return a.id === e.anim.t; })) {
       out.anim = { t: e.anim.t, step: Math.round(num(e.anim.step, 1, 1, 50)), d: Math.round(num(e.anim.d, 300, 100, 3000)), delay: Math.round(num(e.anim.delay, 0, 0, 5000)) };
+      if (e.anim.by === 'p') out.anim.by = 'p'; // 문단별로 하나씩(발표 묶음)
     }
     // 사라지기·흐리게, 강조: 몇 번째 클릭에
     if (e.exit && EXITS.some(function (a) { return a.id === e.exit.t; })) {

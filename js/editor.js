@@ -942,7 +942,7 @@ var Editor = (function () {
       }));
     }
     function setTheme(v) { push(); deck.theme = v; changed(true); redrawAll(); }
-    function startShow(i) { if (editingId) endEdit(); save.flush(); h.goPresent(deck.id, i); }
+    function startShow(i) { if (editingId) endEdit(); save.flush(); lastSave.catch(function () {}).then(function () { h.goPresent(deck.id, i); }); }   // 저장이 끝난 뒤에 발표를 열어 방금 고친 장이 빠지지 않게
 
     /* ---------- 도구 줄 탭 ---------- */
     function showTab(id) {
@@ -1116,7 +1116,7 @@ var Editor = (function () {
           if (!x[k] || (k === 'anim' && x.hide)) return;
           var list = k === 'anim' ? Model.ANIMS : k === 'emph' ? Model.EMPHS : Model.EXITS;
           var nm = list.filter(function (q) { return q.id === x[k].t; })[0];
-          out.push({ el: x, key: k, step: x[k].step, label: nm ? nm.name : x[k].t });
+          out.push({ el: x, key: k, step: x[k].step, label: (nm ? nm.name : x[k].t) + (k === 'anim' && x.anim.by === 'p' ? ' · 문단별' : '') });
         });
       });
       return out.sort(function (a, b) { return a.step - b.step; });
@@ -1173,7 +1173,7 @@ var Editor = (function () {
         '<option value="">없음(처음부터 보임)</option>' +
         Model.ANIMS.map(function (q) { return '<option value="' + q.id + '"' + (a && a.t === q.id ? ' selected' : '') + '>' + q.name + '</option>'; }).join('') + '</select></label>';
       if (a) out += '<div class="grid3">' + numIn('astep', '클릭 순서', a.step, 1) + numIn('ad', '길이', a.d, 50, 'ms') + numIn('adelay', '지연', a.delay, 50, 'ms') + '</div>' +
-        '<p class="hint">같은 순서끼리는 한 번 누를 때 함께 나타납니다.</p><button class="btn ghost small" data-act="animPrev">미리 보기</button>';
+        '<p class="hint">같은 순서끼리는 한 번 누를 때 함께 나타납니다.</p>' + (one && e.type === 'text' ? chk('abyp', '문단별로 하나씩', a.by === 'p') : '') + '<button class="btn ghost small" data-act="animPrev">미리 보기</button>';
       out += '</div>';
       var m = e.emph, x = e.exit;
       out += '<div class="pgroup"><h3>강조</h3><label class="lbl">효과<select class="input" data-sel="emph">' +
@@ -1269,7 +1269,7 @@ var Editor = (function () {
       if (!list.length) return;
       if (t.dataset.sel === 'anim') {
         var av = t.value, nextStep = maxStep() + 1;
-        setProp(list, function (x) { x.anim = av ? { t: av, step: x.anim ? x.anim.step : nextStep, d: x.anim ? x.anim.d : 300, delay: x.anim ? x.anim.delay : 0 } : undefined; if (!av) delete x.anim; });
+        setProp(list, function (x) { var by = x.anim && x.anim.by; x.anim = av ? { t: av, step: x.anim ? x.anim.step : nextStep, d: x.anim ? x.anim.d : 300, delay: x.anim ? x.anim.delay : 0 } : undefined; if (!av) delete x.anim; else if (by) x.anim.by = by; });
         drawPanel(); if (av) list.forEach(function (x) { var nd = node(x.id); if (nd) fx.build(nd, x.anim); }); return;
       }
       if (t.dataset.sel === 'emph' || t.dataset.sel === 'exit') {
@@ -1396,7 +1396,7 @@ var Editor = (function () {
     $('#undo').onclick = undo; $('#redo').onclick = redo;
     $('#dtitle').addEventListener('input', function () { deck.title = this.value.trim() || '제목 없는 발표'; document.title = deck.title + ' 편집 · 발표 도구'; changed(true); });
     $('#dtitle').addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
-    $('#play').onclick = function () { if (editingId) endEdit(); save.flush(); h.goPresent(deck.id, cur); };
+    $('#play').onclick = function () { startShow(cur); };
     $('#exp').onclick = function () {
       if (editingId) endEdit(); save.flush();
       var ex = [];

@@ -49,6 +49,7 @@ var Editor = (function () {
     var X = { cmds: {}, syncs: [], panels: [], on: { click: [], change: [], input: [] }, ctx: [], keys: [], exp: [],
       hooks: { sel: [], overlay: [], pointerdown: [], dblclick: [], draw: [], teardown: [] } };
     function safe(fn, args, dflt) { try { return fn.apply(null, args); } catch (x) { if (window.console) console.error(x); return dflt; } }
+    var XA = { arr: [] };       // 정렬 메뉴에 기능 파일이 덧붙이는 항목(api.arrangeMenu.add)
 
     document.title = deck.title + ' 편집 · 발표 도구';
     app.innerHTML =
@@ -228,8 +229,8 @@ var Editor = (function () {
       var list = selEls();
       list.forEach(function (e) {
         var w = e.w * g.s, hh = e.h * g.s, cx = g.ox + (e.x + e.w / 2) * g.s, cy = g.oy + (e.y + e.h / 2) * g.s;
-        var one = list.length === 1 && e.id !== editingId;
-        out += '<div class="selbox' + (e.id === editingId ? ' editing' : '') + (isLine(e) ? ' line' : '') + '" style="left:' + (cx - w / 2) + 'px;top:' + (cy - hh / 2) + 'px;width:' + w + 'px;height:' + hh + 'px;transform:rotate(' + (e.rot || 0) + 'deg)">';
+        var one = list.length === 1 && e.id !== editingId && !e.lock;
+        out += '<div class="selbox' + (e.id === editingId ? ' editing' : '') + (isLine(e) ? ' line' : '') + (e.lock ? ' lock' : '') + '" style="left:' + (cx - w / 2) + 'px;top:' + (cy - hh / 2) + 'px;width:' + w + 'px;height:' + hh + 'px;transform:rotate(' + (e.rot || 0) + 'deg)">';
         if (one) {
           (isLine(e) ? ['w', 'e'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']).forEach(function (k) { out += '<span class="hd h-' + k + '" data-h="' + k + '"></span>'; });
           out += '<span class="rot-stem"></span><span class="hd rot" data-h="rot" title="돌리기"></span>';
@@ -664,7 +665,7 @@ var Editor = (function () {
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
     function align(how) {
-      var list = selEls(); if (!list.length) return;
+      var list = selEls().filter(function (e) { return !e.lock; }); if (!list.length) return;
       var b = list.length > 1 ? bbox(list) : { x: 0, y: 0, w: 1920, h: 1080 };
       setProp(list, function (e) {
         if (how === 'left') e.x = b.x; if (how === 'center') e.x = round(b.x + (b.w - e.w) / 2); if (how === 'right') e.x = b.x + b.w - e.w;
@@ -672,13 +673,14 @@ var Editor = (function () {
       });
     }
     function distribute(axis) {
-      var list = selEls(); if (list.length < 3) { h.toast('셋 이상 골라야 간격을 맞출 수 있습니다'); return; }
+      var list = selEls().filter(function (e) { return !e.lock; }); if (list.length < 3) { h.toast('셋 이상 골라야 간격을 맞출 수 있습니다'); return; }
       var k = axis === 'h' ? 'x' : 'y', d = axis === 'h' ? 'w' : 'h';
       list.sort(function (a, b) { return a[k] - b[k]; });
       var b = bbox(list), total = list.reduce(function (s, e) { return s + e[d]; }, 0);
       var gap = ((axis === 'h' ? b.w : b.h) - total) / (list.length - 1), pos = b[k];
       setProp(list, function (e) { e[k] = round(pos); pos += e[d] + gap; });
     }
+    function arrExtra() { var o = []; XA.arr.forEach(function (f) { o = o.concat(safe(f, [selEls()], []) || []); }); return o.length ? ['-'].concat(o) : []; }
     function arrangeMenu(anchor) {
       h.menu(anchor, [
         { label: '맨 앞으로 가져오기', run: function () { arrange('front'); } },
@@ -693,7 +695,7 @@ var Editor = (function () {
         { label: '아래쪽 맞춤', run: function () { align('bottom'); } }, '-',
         { label: '가로 간격 동일하게', run: function () { distribute('h'); } },
         { label: '세로 간격 동일하게', run: function () { distribute('v'); } }
-      ]);
+      ].concat(arrExtra()));
     }
     function shapeMenu(anchor) {
       var html = '<p class="pop-h">도형</p><div class="shape-grid">' + Model.SHAPES.map(function (s) {
@@ -718,6 +720,7 @@ var Editor = (function () {
       var map = {};
       list.forEach(function (e) { var n = Model.uid(); map[e.id] = n; e.id = n; });
       list.forEach(function (e) { if (e.act && e.act.t === 'toggle') e.act.ids = e.act.ids.map(function (x) { return map[x] || x; }); });
+      var gm = {}; list.forEach(function (e) { if (e.gid) e.gid = gm[e.gid] || (gm[e.gid] = Model.uid()); }); // 묶음도 새 번호로
       return list;
     }
     function dupSlide() {
@@ -745,10 +748,11 @@ var Editor = (function () {
 
     /* ---------- 복사·붙여넣기·지우기 ---------- */
     function delSel() {
-      var ids = sel.slice(); if (!ids.length) return;
+      var ids = sel.filter(function (id) { return !(byId(id) || {}).lock; });
+      if (!ids.length) { if (sel.length) h.toast('잠긴 요소는 지울 수 없습니다. 잠금을 먼저 풀어 주세요'); return; }
       push(); slide().els = els().filter(function (e) { return ids.indexOf(e.id) < 0; });
       ids.forEach(function (id) { var n = node(id); if (n) n.remove(); });
-      sel = []; changed(); drawOverlay(); drawPanel(); syncToolbar();
+      sel = sel.filter(function (x) { return ids.indexOf(x) < 0; }); changed(); drawOverlay(); drawPanel(); syncToolbar();
     }
     function copySel() {
       var list = selEls(); if (!list.length) return false;
@@ -828,7 +832,7 @@ var Editor = (function () {
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     }
     function startMove(ev) {
-      var list = selEls(); if (!list.length) return;
+      var list = selEls().filter(function (e) { return !e.lock; }); if (!list.length) return;
       var p0 = toSlide(ev.clientX, ev.clientY), start = list.map(function (e) { return { e: e, x: e.x, y: e.y }; }), box = bbox(list), moved = false;
       var others = els().filter(function (e) { return sel.indexOf(e.id) < 0; });
       track(function (e) {
@@ -857,7 +861,7 @@ var Editor = (function () {
       return { dx: dx + ax, dy: dy + ay, x: gx, y: gy };
     }
     function startHandle(ev, k) {
-      var e = selEls()[0]; if (!e) return;
+      var e = selEls()[0]; if (!e || e.lock) return;
       push();
       var c0 = { x: e.x + e.w / 2, y: e.y + e.h / 2 }, rot = e.rot || 0, w0 = e.w, h0 = e.h;
       if (k === 'rot') {
@@ -875,7 +879,7 @@ var Editor = (function () {
       }
       var hx = k.indexOf('e') > -1 ? 1 : k.indexOf('w') > -1 ? -1 : 0, hy = k.indexOf('s') > -1 ? 1 : k.indexOf('n') > -1 ? -1 : 0;
       var fl = rotPt(-hx * w0 / 2, -hy * h0 / 2, rot), F = { x: c0.x + fl.x, y: c0.y + fl.y }; // 움직이지 않는 맞은편 점
-      var keep = e.type === 'image' && hx && hy, ratio = w0 / h0;
+      var keep = !!((e.type === 'image' || e.ar) && hx && hy), ratio = w0 / h0;
       track(function (m) {
         var p = toSlide(m.clientX, m.clientY), d = rotPt(p.x - F.x, p.y - F.y, -rot);
         var w = hx ? Math.max(10, hx * d.x) : w0, hh = hy ? Math.max(isLine(e) ? 4 : 10, hy * d.y) : h0;
@@ -1040,7 +1044,7 @@ var Editor = (function () {
         var e = list[0];
         out += '<div class="pgroup"><h3>위치와 크기</h3><div class="grid2">' + numIn('x', '가로 위치', round(e.x)) + numIn('y', '세로 위치', round(e.y)) +
           numIn('w', '너비', round(e.w)) + numIn('h', '높이', round(e.h)) + numIn('rot', '회전', e.rot || 0, 1, '도') + '</div>' +
-          (e.type === 'text' ? chk('auto', '글에 맞춰 높이 자동', e.auto) : '') + '</div>';
+          (e.type === 'text' ? chk('auto', '글에 맞춰 높이 자동', e.auto) : '') + chk('ar', '가로세로 비율 고정', e.ar) + '</div>';
         if (e.type === 'shape') {
           out += '<div class="pgroup"><h3>' + (isLine(e) ? '선' : '도형') + '</h3><div class="row wrap">' +
             (isLine(e) ? '' : sw('fill', e.fill, '채우기')) + sw('stroke', e.stroke, isLine(e) ? '선 색' : '윤곽선') + '</div><div class="grid2">' +
@@ -1098,6 +1102,7 @@ var Editor = (function () {
       setTimeout(function () { box.remove(); }, 250 + d + 500);
     }
     function elName(x) {
+      if (x.name) return x.name;
       var t = Model.elText(x).replace(/\s+/g, ' ').trim();
       if (t) return t.length > 18 ? t.slice(0, 18) + '…' : t;
       var td = Model.typeDef(x.type);
@@ -1439,8 +1444,10 @@ var Editor = (function () {
       if ((k === 'Enter' || k === 'F2') && sel.length === 1 && hasText(byId(sel[0]))) { e.preventDefault(); return beginEdit(sel[0]); }
       var step = e.shiftKey ? 10 : 1, dx = k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0, dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
       if (dx || dy) {
-        e.preventDefault(); push('nudge');
-        selEls().forEach(function (x) { x.x = round(x.x + dx); x.y = round(x.y + dy); var n = node(x.id); if (n) { n.style.left = x.x + 'px'; n.style.top = x.y + 'px'; } });
+        e.preventDefault();
+        var mv = selEls().filter(function (x) { return !x.lock; }); if (!mv.length) return;
+        push('nudge');
+        mv.forEach(function (x) { x.x = round(x.x + dx); x.y = round(x.y + dy); var n = node(x.id); if (n) { n.style.left = x.x + 'px'; n.style.top = x.y + 'px'; } });
         changed(); drawOverlay(); drawPanel();
       }
     }
@@ -1509,6 +1516,7 @@ var Editor = (function () {
       },
       ctx: { add: function (fn) { need(typeof fn === 'function', 'api.ctx.add: 함수가 필요합니다'); X.ctx.push(fn); } },
       keys: { add: function (fn) { need(typeof fn === 'function', 'api.keys.add: 함수가 필요합니다'); X.keys.push(fn); } },
+      arrangeMenu: { add: function (fn) { need(typeof fn === 'function', 'api.arrangeMenu.add: 함수가 필요합니다'); XA.arr.push(fn); } },
       exportMenu: { add: function (fn) { need(typeof fn === 'function', 'api.exportMenu.add: 함수가 필요합니다'); X.exp.push(fn); } },
       hook: function (name, fn) {
         need(X.hooks[name] && typeof fn === 'function', 'api.hook: 알 수 없는 이름입니다: ' + name);

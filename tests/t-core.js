@@ -83,7 +83,7 @@ module.exports = function (t, lib) {
     // 디자인
     await p.click('#rtab-design');
     await p.click('#rpanel-design [data-c=themeMenu]');
-    await p.click('.menu button:has-text("어둡게")');
+    await p.click('.pop button:has-text("어둡게")');   // 색 조합 고르기가 메뉴에서 고르기 창(.pop)으로 바뀜
     eq(await p.getAttribute('#canvas .slide', 'data-theme'), 'dark');
     await p.click('#rpanel-design [data-c=bgColor]');
     assert(await count(p, '.pop') === 1, '배경색 고르기');
@@ -237,7 +237,7 @@ module.exports = function (t, lib) {
     var s = await p.evaluate(function () {
       var x = Model.cleanSlide({ id: 'fieldslide1', mood: 'calm', els: [{ id: 'fieldel0001', type: 'shape', kind: 'rect', x: 0, y: 0, w: 5, h: 5, tagx: 'abc', zzz: 1 }] });
       var y = Model.cleanSlide({ id: 'fieldslide2', mood: 'weird', els: [] });
-      return { mood: x.mood, tag: x.els[0].tagx, zzz: x.els[0].zzz, mood2: y.mood, keys: Model.deckFields() };
+      return { mood: x.mood, tag: x.els[0].tagx, zzz: x.els[0].zzz, mood2: y.mood, keys: Model.deckFields().filter(function (k) { return k === 'memox'; }) };   // 기능 파일이 등록한 항목(colors·footer 등)은 거르고 본다
     });
     eq([s.mood, s.tag, s.zzz, s.mood2, s.keys], ['calm', 'abc', undefined, undefined, ['memox']]);
     // 파일 가져오기(cleanDeck)

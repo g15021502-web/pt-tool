@@ -1024,7 +1024,7 @@ var Editor = (function () {
           '<div class="row wrap"><button class="btn ghost small" data-act="trPrev"' + (cur === 0 ? ' disabled' : '') + '>미리 보기</button>' +
           '<button class="btn ghost small" data-act="trAll">모든 장에 같게</button></div></div>' +
           orderPanel() +
-          '<div class="pgroup"><h3>발표 전체 색</h3>' + seg('theme', Render.THEMES.map(function (t) { return [t.id, t.name]; }), deck.theme) + '</div>' +
+          '<div class="pgroup"><h3>발표 전체 색</h3>' + (X.themeBox ? safe(X.themeBox, [], '') : seg('theme', Render.THEMES.map(function (t) { return [t.id, t.name]; }), deck.theme)) + '</div>' +
           '<div class="pgroup"><h3>슬라이드</h3><div class="row wrap">' +
           '<button class="btn ghost small" data-act="dupSlide">복제</button>' +
           '<button class="btn ghost small" data-act="up"' + (cur === 0 ? ' disabled' : '') + '>앞으로</button>' +
@@ -1475,6 +1475,7 @@ var Editor = (function () {
       X.panels.push({ fn: fn, order: +order || 0, n: X.panels.length });
       X.panels.sort(function (a, b) { return a.order - b.order || a.n - b.n; });
     };
+    panel.themeBox = function (fn) { need(typeof fn === 'function', 'api.panel.themeBox: 함수가 필요합니다'); X.themeBox = fn; };   // 「발표 전체 색」 묶음 안쪽을 바꾼다
     panel.on = function (type, fn) {
       need(X.on[type] && typeof fn === 'function', 'api.panel.on: click, change, input 중 하나여야 합니다');
       X.on[type].push(fn);

@@ -638,3 +638,60 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .tbl-pg .row { margin-bottom: 8px; }
 .tbl-pg .btn.small { flex: 1; padding: 0 8px; }
 @media (pointer: coarse) { .tbl-hd.c { width: 28px; margin-left: -14px; } .tbl-hd.r { height: 28px; margin-top: -14px; } .tbl-grip { width: 40px; height: 40px; } }
+
+/* ---------- 슬라이드 관리·보기 (f-slides) ---------- */
+.zoomwrap { position: relative; flex: 1; min-height: 0; display: flex; overflow: auto; }
+.zoomwrap .canvas { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.zoomwrap .canvas.zoomed { flex: none; margin: auto; }
+.zoomwrap.pan, .zoomwrap.pan .canvas, .zoomwrap.pan .canvas .el { cursor: grab !important; }
+.zoomwrap.panning, .zoomwrap.panning .canvas, .zoomwrap.panning .canvas .el { cursor: grabbing !important; }
+
+.thumb-item.hid .thumb .slide { opacity: .35; }
+.thumb-item.hid .thumb-n { text-decoration: line-through; }
+.thumb-item.pick .thumb { outline: 2px dashed var(--primary); outline-offset: 1px; border-color: var(--primary); }
+.thumb-item.pick .thumb-n { color: var(--primary); font-weight: 700; }
+
+.statusbar {
+  display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 12px;
+  background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; white-space: nowrap;
+}
+.statusbar .st-grow { flex: 1; }
+.statusbar .st-hid { padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 3px; font-size: 12px; line-height: 18px; color: var(--ink); }
+.statusbar .st-zoom { display: flex; align-items: center; gap: 4px; }
+.statusbar .st-b, .statusbar .st-pct {
+  height: 32px; min-width: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--ink); font-size: 16px; line-height: 1; cursor: pointer; border-radius: 4px;
+}
+.statusbar .st-pct { min-width: 52px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.statusbar .st-b:hover:not(:disabled), .statusbar .st-pct:hover { background: #e8ebef; }
+.statusbar .st-b:disabled { opacity: .4; cursor: default; }
+.statusbar input[type=range] { width: 120px; height: 32px; margin: 0; }
+.editor2.has-status { height: calc(100vh - 65px - 37px - 53px - 32px); height: calc(100dvh - 65px - 37px - 53px - 32px); }
+.editor2.sorting + .statusbar .st-zoom { visibility: hidden; }
+
+.sorter {
+  grid-column: 1 / -1; min-height: 0; overflow: auto; padding: 24px 28px 40px; background: var(--bg);
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 28px 20px; align-content: start;
+}
+.editor2.sorting { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
+.editor2.sorting > .thumbs, .editor2.sorting > .work, .editor2.sorting > .panel { display: none; }
+.sort-item { position: relative; display: flex; flex-direction: column; gap: 6px; border-radius: 4px; cursor: pointer; outline-offset: 3px; }
+.sort-thumb { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #fff; border: 1px solid var(--line-strong); border-radius: 3px; }
+.sort-n { font-size: 13px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.sort-item.hid .sort-thumb .slide { opacity: .35; }
+.sort-item.hid .sort-n { text-decoration: line-through; }
+.sort-item.on .sort-thumb { outline: 3px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+.sort-item.on .sort-n { color: var(--primary); font-weight: 700; }
+.sort-item.pick .sort-thumb { outline: 2px dashed var(--primary); outline-offset: 1px; border-color: var(--primary); }
+.sort-item.drop-before::before, .sort-item.drop-after::after { content: ""; position: absolute; top: 0; height: 100%; width: 4px; background: var(--primary); }
+.sort-item.drop-before::before { left: -12px; }
+.sort-item.drop-after::after { right: -12px; }
+@media (max-width: 860px) {
+  .editor2.has-status { height: auto; }
+  .zoomwrap { flex: none; aspect-ratio: 16 / 9; }
+  .editor2 .zoomwrap .canvas { flex: 1 1 auto; aspect-ratio: auto; }
+  .editor2 .zoomwrap .canvas.zoomed { flex: none; }
+  .editor2.sorting { display: block; }
+  .sorter { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); padding: 16px; gap: 20px 12px; }
+  .statusbar { position: sticky; bottom: 0; z-index: 8; }
+  .statusbar .st-zoom { display: none; }
+}

@@ -4,7 +4,7 @@
 var VERSION = 'pt-tool-v15';
 var FILES = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/app.css', 'js/model.js', 'js/render.js', 'js/editor.js', 'js/store.js', 'js/github.js', 'js/player.js', 'js/recorder.js', 'js/app.js',
+  'css/app.css', 'js/model.js', 'js/render.js', 'js/editor.js', 'js/f-table.js', 'js/f-chart.js', 'js/f-arrange.js', 'js/f-picture.js', 'js/f-text.js', 'js/f-design.js', 'js/f-slides.js', 'js/f-show.js', 'js/f-pptx.js', 'js/f-pptx-in.js', 'js/f-print.js', 'js/f-master.js', 'js/store.js', 'js/github.js', 'js/player.js', 'js/recorder.js', 'js/app.js',
   'fonts/PretendardVariable.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];

@@ -17,6 +17,40 @@ var Model = (function () {
     { id: 'line', name: '선' }, { id: 'arrowLine', name: '화살표 선' }
   ];
 
+  /* ---------- 확장 지점: 새 요소 종류(defType), 요소·장·발표에 붙는 새 항목(defField) ---------- */
+  var BUILTIN = ['text', 'shape', 'image', 'media'];
+  var TYPES = {};
+  var FIELDS = { el: [], slide: [], deck: [] };
+  // def.clean(e, base) → 정리된 객체(받아들일 수 없으면 null). def.plain(e)(선택) → 그 요소의 글. def.name(선택) → 요소 이름.
+  function defType(name, def) {
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9-]{1,30}$/.test(name) || BUILTIN.indexOf(name) > -1) throw new Error('요소 종류 이름을 쓸 수 없습니다: ' + name);
+    if (!def || typeof def.clean !== 'function') throw new Error('요소 종류에는 clean 함수가 필요합니다: ' + name);
+    TYPES[name] = def;
+  }
+  // scope: 'el' | 'slide' | 'deck'. cleanFn(value, owner)가 undefined가 아닌 값을 돌려주면 그 항목을 남긴다.
+  function defField(scope, name, cleanFn) {
+    if (!FIELDS[scope]) throw new Error('항목 범위는 el, slide, deck 중 하나입니다: ' + scope);
+    if (typeof name !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]{0,30}$/.test(name) || typeof cleanFn !== 'function') throw new Error('항목 등록 값이 올바르지 않습니다: ' + name);
+    var list = FIELDS[scope];
+    for (var i = 0; i < list.length; i++) if (list[i].name === name) { list[i].fn = cleanFn; return; }
+    list.push({ name: name, fn: cleanFn });
+  }
+  function moveFields(scope, src, dst) {
+    FIELDS[scope].forEach(function (f) {
+      var v;
+      try { v = f.fn(src[f.name], src); } catch (x) { v = undefined; }   // 항목 하나가 잘못돼도 발표 전체는 읽는다
+      if (v !== undefined) dst[f.name] = v;
+    });
+  }
+  function cleanDeckFields(src, dst) { moveFields('deck', src || {}, dst); return dst; }
+  function deckFields() { return FIELDS.deck.map(function (f) { return f.name; }); }
+  // 요소 안의 글(찾기·제목·이름용). 기본 종류는 html, 등록된 종류는 def.plain
+  function elText(e) {
+    var d = e && TYPES[e.type];
+    if (d) { try { return d.plain ? String(d.plain(e) || '') : ''; } catch (x) { return ''; } }
+    return e && e.html ? plain(e.html) : '';
+  }
+
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   // 슬라이드 넘김 효과(전환)와 요소 나타나기 효과
   var TRANS = [
@@ -243,6 +277,12 @@ var Model = (function () {
         loop: !!e.loop, muted: kind === 'video' && !!e.muted, bg: kind === 'audio' && !!e.bg, icon: e.icon !== false,
         alt: String(e.alt || '').slice(0, 200) });
       if (out.play === 'step') out.pstep = Math.round(num(e.pstep, 1, 1, 50));
+    } else if (TYPES[e.type]) {
+      var got = null;
+      try { got = TYPES[e.type].clean(e, base); } catch (x) { got = null; }
+      if (!got || typeof got !== 'object') return null;
+      out = extend(base, got);
+      out.type = e.type;
     } else return null;
     out.op = num(e.op, 1, 0, 1);
     out.shadow = !!e.shadow;
@@ -273,6 +313,7 @@ var Model = (function () {
       }
     }
     if (e.hide) out.hide = true;
+    moveFields('el', e, out);
     return out;
   }
   function cleanSlide(s) {
@@ -287,10 +328,12 @@ var Model = (function () {
       ns.notes = str(s.notes);
       return cleanSlide(ns);
     }
-    return { id: typeof s.id === 'string' && /^[a-z0-9]{4,40}$/.test(s.id) ? s.id : uid(),
+    var ns2 = { id: typeof s.id === 'string' && /^[a-z0-9]{4,40}$/.test(s.id) ? s.id : uid(),
       bg: okColor(s.bg) ? s.bg : '', bgImage: typeof s.bgImage === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(s.bgImage) ? s.bgImage : '',
       notes: str(s.notes).slice(0, 20000), els: s.els.map(cleanEl).filter(Boolean),
       tr: s.tr && TRANS.some(function (t) { return t.id === s.tr.t; }) ? { t: s.tr.t, d: Math.round(num(s.tr.d, trDur(s.tr.t), 0, 3000)) } : undefined };
+    moveFields('slide', s, ns2);
+    return ns2;
   }
   function str(v) { return typeof v === 'string' ? v : ''; }
   var ID = /^[a-z0-9]{4,40}$/;
@@ -306,6 +349,7 @@ var Model = (function () {
     for (var i = 0; i < (s.els || []).length; i++) {
       var e = s.els[i];
       if ((e.type === 'text' || e.type === 'shape') && e.html) { var t = plain(e.html); if (t) return t.slice(0, 80); }
+      else if (TYPES[e.type]) { var t2 = elText(e).replace(/\s+/g, ' ').trim(); if (t2) return t2.slice(0, 80); }
     }
     return '';
   }
@@ -320,5 +364,6 @@ var Model = (function () {
   return { W: W, H: H, THEME_KEYS: THEME_KEYS, THEME_NAMES: THEME_NAMES, FONTS: FONTS, SHAPES: SHAPES, LAYOUTS: LAYOUTS, TRANS: TRANS, ANIMS: ANIMS, EXITS: EXITS, EMPHS: EMPHS, trDur: trDur,
     uid: uid, okColor: okColor, css: css, sanitize: sanitize, plain: plain, linesToHTML: linesToHTML,
     textEl: textEl, shapeEl: shapeEl, imageEl: imageEl, mediaEl: mediaEl, ytId: ytId, mediaUrlKind: mediaUrlKind, MEDIA_SRC: MEDIA_SRC, MEDIA_MAX: MEDIA_MAX, newSlide: newSlide, layout: layout,
-    cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy };
+    cleanSlide: cleanSlide, cleanEl: cleanEl, upgrade: upgrade, slideTitle: slideTitle, copy: copy,
+    defType: defType, defField: defField, cleanDeckFields: cleanDeckFields, deckFields: deckFields, elText: elText, typeDef: function (n) { return TYPES[n] || null; } };
 })();

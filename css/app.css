@@ -181,10 +181,24 @@ body[data-view=edit] { overflow: hidden; }
 .notes { min-height: 120px; }
 
 /* ---------- 편집기 2판 ---------- */
+.ribwrap { background: var(--surface); }
+.rtabs {
+  display: flex; height: 37px; padding: 0 12px; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+}
+.rtabs::-webkit-scrollbar { display: none; }
+.rtab {
+  flex: none; min-width: 44px; height: 36px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  background: none; color: var(--muted); font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.rtab:hover { color: var(--ink); }
+.rtab[aria-selected=true] { color: var(--ink); border-bottom-color: var(--primary); }
+.rtab:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 .ribbon {
   display: flex; align-items: center; gap: 4px; padding: 6px 12px; overflow-x: auto; scrollbar-width: thin;
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
+.ribbon[hidden] { display: none; }
 .rg { display: flex; align-items: center; gap: 2px; padding: 0 8px; border-left: 1px solid var(--line); flex: none; }
 .rg:first-child { border-left: 0; padding-left: 0; }
 .tb {
@@ -203,7 +217,7 @@ body[data-view=edit] { overflow: hidden; }
 
 .editor2 {
   display: grid; grid-template-columns: 196px 1fr 300px;
-  height: calc(100vh - 65px - 53px); height: calc(100dvh - 65px - 53px);
+  height: calc(100vh - 65px - 37px - 53px); height: calc(100dvh - 65px - 37px - 53px);
 }
 .editor2 .work { padding: 20px 28px 12px; gap: 10px; }
 .editor2 .canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -358,14 +372,14 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 @media (max-width: 1100px) {
   .editor { grid-template-columns: 168px 1fr 260px; }
   .editor2 { grid-template-columns: 150px 1fr 260px; }
-  .tb.wide span { display: none; }
+  .ribbon[data-panel=home] .tb.wide span { display: none; }
   .work { padding: 16px; }
 }
 @media (max-width: 860px) {
   body[data-view=edit] { overflow: auto; }
   .editor, .editor2 { display: flex; flex-direction: column; height: auto; }
   .editor2 .canvas { flex: none; aspect-ratio: 16 / 9; }
-  .ribbon { position: sticky; top: 65px; z-index: 9; }
+  .ribwrap { position: sticky; top: 65px; z-index: 9; }
   .thumbs {
     order: 2; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 12px 16px;
     border-right: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); align-items: center;
@@ -388,7 +402,7 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   .edit-bar { flex-wrap: wrap; row-gap: 8px; }
   .edit-bar .title-input { order: 10; flex: 1 0 100%; border-color: var(--line); }
   .edit-bar .save { display: none; }
-  .ribbon { position: static; }
+  .ribwrap { position: static; }
   .list-bar { flex-wrap: wrap; row-gap: 10px; }
   .list-bar .brand { flex: 1 0 100%; }
   .list-bar .grow { display: none; }
@@ -438,10 +452,10 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .olist { grid-template-columns: minmax(0, 1fr); }
 .olist li { min-width: 0; }
 .panel { overflow-x: hidden; }
-@media (max-width: 1760px) { .tb.wide.opt span { display: none; } .tb.wide.opt { padding-left: 8px; padding-right: 8px; } }
+/* 글이 줄어드는 규칙은 사용 빈도가 높고 단추가 많은 홈 탭에만. 다른 탭은 단추가 적어 글을 늘 보여 줌 */
 @media (max-width: 1500px) { .rg { padding: 0 5px; } .ribbon { gap: 2px; } }
-@media (max-width: 1620px) { .tb.wide:not([data-c=newSlide]) span { display: none; } }
-@media (max-width: 1340px) { .tb.wide span { display: none; } }
+@media (max-width: 1620px) { .ribbon[data-panel=home] .tb.wide:not([data-c=newSlide]) span { display: none; } }
+@media (max-width: 1340px) { .ribbon[data-panel=home] .tb.wide span { display: none; } }
 
 /* ---------- 화면 녹화 ---------- */
 .rec-help { margin: 0 0 4px; padding-left: 20px; color: var(--muted); display: grid; gap: 4px; font-size: 15px; }

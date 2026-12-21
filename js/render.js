@@ -67,6 +67,43 @@ var Render = (function () {
     '.slide .fx-b{position:absolute;left:-14px;top:-14px;min-width:40px;height:40px;padding:0 10px;border-radius:20px;background:#16202a;color:#fff;font:700 24px/40px system-ui,sans-serif;text-align:center;pointer-events:none;z-index:5}'
   ].join('\n');
 
+  /* ---------- 확장 지점: 새 요소 종류, 덧붙이는 CSS, 그리기 끼어들기 ---------- */
+  var TYPES = {};
+  var HOOKS = { el: [], slide: [] };
+  // def.html(e, edit, play) → 요소 안쪽 HTML(빈 문자열이면 그리지 않음)
+  function defType(name, def) {
+    if (typeof name !== 'string' || !def || typeof def.html !== 'function') throw new Error('Render.defType: html 함수가 필요합니다');
+    TYPES[name] = def;
+  }
+  function hook(name, fn) {
+    if (!HOOKS[name] || typeof fn !== 'function') throw new Error('Render.hook: el 또는 slide만 됩니다');
+    HOOKS[name].push(fn);
+  }
+  // 슬라이드 그리기용 CSS를 덧붙인다. 내보낸 HTML에도 들어간다(Render.CSS를 읽으므로).
+  function addCSS(css) {
+    CSS += '\n' + css;
+    R.CSS = CSS;
+    var st = document.getElementById('slide-css');
+    if (st) st.textContent = CSS;
+  }
+  // 끼어들기 함수들의 결과를 하나로 모은다. 한 개가 오류를 내도 나머지는 그린다.
+  function runHooks(kind, a, ctx) {
+    var r = { style: '', cls: '', attrs: '', skip: false, inner: null, before: '', after: '' };
+    HOOKS[kind].forEach(function (fn) {
+      var o;
+      try { o = fn(a, ctx); } catch (x) { if (window.console) console.error(x); return; }
+      if (!o) return;
+      if (o.style) r.style += ';' + String(o.style).replace(/^;+|;+$/g, '');
+      if (o.cls) r.cls += ' ' + String(o.cls).trim();
+      if (o.attrs) r.attrs += ' ' + String(o.attrs).trim();
+      if (o.skip) r.skip = true;
+      if (typeof o.inner === 'string') r.inner = o.inner;
+      if (o.before) r.before += o.before;
+      if (o.after) r.after += o.after;
+    });
+    return r;
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -139,13 +176,17 @@ var Render = (function () {
     return t;
   }
   var ACT_LABEL = { go: '눌러서 다른 장으로', next: '눌러서 다음 장으로', prev: '눌러서 이전 장으로', first: '눌러서 처음으로', last: '눌러서 끝으로', back: '눌러서 돌아가기', url: '눌러서 웹 주소 열기', toggle: '눌러서 펼치기' };
-  function elHTML(e, edit, play) {
+  // opts = { deck, index }: 끼어들기 함수가 발표 전체와 장 번호를 볼 수 있게(없어도 된다)
+  function elHTML(e, edit, play, opts) {
     var tf = elTransform(e);
     var st = 'left:' + e.x + 'px;top:' + e.y + 'px;width:' + e.w + 'px;height:' + e.h + 'px' +
       (tf ? ';transform:' + tf : '') + (e.op != null && e.op < 1 ? ';opacity:' + e.op : '') +
       (e.shadow ? ';filter:drop-shadow(0 10px 18px rgba(0,0,0,.28))' : '');
     var inner = '', cls = 'el el-' + e.type;
-    if (e.type === 'text') {
+    if (TYPES[e.type]) {
+      inner = TYPES[e.type].html(e, edit, play) || '';
+      if (!inner) return '';
+    } else if (e.type === 'text') {
       var empty = isEmpty(e.html);
       if (empty && !edit) return '';
       if (empty) cls += ' blank';
@@ -185,6 +226,12 @@ var Render = (function () {
     if (e.exit) steps.push(e.exit.step + (e.exit.t === 'dim' ? '-' : '×'));
     if (e.act) steps.push('↗');
     var badge = edit && steps.length ? '<span class="fx-b" aria-hidden="true">' + steps.join(' ') + '</span>' : '';
+    if (HOOKS.el.length) {
+      var hr = runHooks('el', e, { edit: !!edit, play: !!play, deck: opts && opts.deck, index: opts && opts.index });
+      if (hr.skip) return '';
+      st += hr.style; cls += hr.cls; at += hr.attrs;
+      if (hr.inner !== null) inner = hr.inner;
+    }
     return '<div class="' + cls + '" data-id="' + esc(e.id) + '"' + at + ' style="' + st + '">' + inner + badge + '</div>';
   }
 
@@ -222,12 +269,16 @@ var Render = (function () {
   }
 
   function slideHTML(s, theme, opts) {
-    var edit = !!(opts && opts.edit), play = !!(opts && opts.play);
+    var edit = !!(opts && opts.edit), play = !!(opts && opts.play), eo = { deck: opts && opts.deck, index: opts && opts.index };
+    var sh = HOOKS.slide.length ? runHooks('slide', s, { edit: edit, play: play, deck: eo.deck, index: eo.index }) : null;
     var bg = (s.bg ? 'background-color:' + esc(Model.css(s.bg)) + ';' : '') + (s.bgImage ? 'background-image:url(' + esc(s.bgImage) + ');' : '');
-    return '<div class="slide' + (edit ? ' editing' : '') + '" data-theme="' + esc(theme || 'light') + '"' + (bg ? ' style="' + bg + '"' : '') +
+    var sst = bg + (sh && sh.style ? sh.style.replace(/^;/, '') + ';' : '');
+    return '<div class="slide' + (edit ? ' editing' : '') + (sh ? sh.cls : '') + '" data-theme="' + esc(theme || 'light') + '"' + (sst ? ' style="' + sst + '"' : '') + (sh ? sh.attrs : '') +
       (s.tr ? ' data-tr="' + esc(JSON.stringify(s.tr)) + '"' : '') +
       (opts && opts.label ? (play ? ' role="group" aria-roledescription="슬라이드"' : ' role="img"') + ' aria-label="' + esc(opts.label) + '"' : '') + '>' +
-      (s.els || []).map(function (e) { return elHTML(e, edit, play); }).join('') + '</div>';
+      (sh ? sh.before : '') +
+      (s.els || []).map(function (e) { return elHTML(e, edit, play, eo); }).join('') +
+      (sh ? sh.after : '') + '</div>';
   }
 
   // 틀 크기에 맞춰 슬라이드 배율을 정한다
@@ -257,5 +308,6 @@ var Render = (function () {
     document.head.appendChild(st);
   }
 
-  return { THEMES: THEMES, FF: FF, CSS: CSS, esc: esc, slideHTML: slideHTML, elHTML: elHTML, elTransform: elTransform, shapeSVG: shapeSVG, textStyle: textStyle, isEmpty: isEmpty, fit: fit, injectCSS: injectCSS, ytPoster: ytPoster };
+  var R = { THEMES: THEMES, FF: FF, CSS: CSS, defType: defType, addCSS: addCSS, hook: hook, esc: esc, slideHTML: slideHTML, elHTML: elHTML, elTransform: elTransform, shapeSVG: shapeSVG, textStyle: textStyle, isEmpty: isEmpty, fit: fit, injectCSS: injectCSS, ytPoster: ytPoster };
+  return R;
 })();

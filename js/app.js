@@ -147,9 +147,9 @@
   function buildHTML(deck, font) {
     var pages = deck.slides.map(function (s, i) {
       var t = Model.slideTitle(s);
-      return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (t ? ': ' + t : '') });
+      return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (t ? ': ' + t : ''), deck: deck, index: i });
     });
-    var printPages = deck.slides.map(function (s) { return '<div class="pp">' + Render.slideHTML(s, deck.theme) + '</div>'; }).join('');
+    var printPages = deck.slides.map(function (s, i) { return '<div class="pp">' + Render.slideHTML(s, deck.theme, { deck: deck, index: i }) + '</div>'; }).join('');
     var data = JSON.stringify({ pages: pages, ids: deck.slides.map(function (s) { return s.id; }) }).replace(/</g, '\\u003c');
     var html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(deck.title) + '</title><style>' + font + Render.CSS +
@@ -173,8 +173,8 @@
   function printDeck(deck) {
     var root = document.createElement('div');
     root.id = 'print-root';
-    root.innerHTML = deck.slides.map(function (s) {
-      return '<div class="print-page">' + Render.slideHTML(s, deck.theme) + '</div>';
+    root.innerHTML = deck.slides.map(function (s, i) {
+      return '<div class="print-page">' + Render.slideHTML(s, deck.theme, { deck: deck, index: i }) + '</div>';
     }).join('');
     document.body.appendChild(root);
     document.body.classList.add('printing');
@@ -197,6 +197,7 @@
     var nd = newDeck(String(d.title || '가져온 발표').slice(0, 120), d.slides.map(Model.cleanSlide));
     if (!nd.slides.length) nd.slides.push(Model.newSlide(Model.layout('title')));
     if (Render.THEMES.some(function (t) { return t.id === d.theme; })) nd.theme = d.theme;
+    Model.cleanDeckFields(d, nd);   // 기능 파일이 등록한 발표 전체 항목(GitHub에서 받아 합칠 때도 이 길을 지난다)
     if (keepId && /^[a-z0-9]{6,40}$/.test(d.id || '')) {
       nd.id = d.id;
       if (typeof d.createdAt === 'number') nd.createdAt = d.createdAt;
@@ -209,7 +210,9 @@
      저장소 폴더에 발표 하나당 파일 하나(제목__id.json). 같은 발표가 양쪽에서 바뀌었으면 나중에 고친 쪽을 남긴다. */
   var ghQueue = Promise.resolve(), ghLast = +localStorage.getItem('pt-gh-last') || 0;
   function plainDeck(d) {
-    return { app: 'pt-tool', version: 2, id: d.id, title: d.title, theme: d.theme, createdAt: d.createdAt, updatedAt: d.updatedAt, slides: d.slides };
+    var o = { app: 'pt-tool', version: 2, id: d.id, title: d.title, theme: d.theme, createdAt: d.createdAt, updatedAt: d.updatedAt, slides: d.slides };
+    Model.deckFields().forEach(function (k) { if (d[k] !== undefined) o[k] = d[k]; });
+    return o;
   }
   function ghPath(d) { return GH.folder() + '/' + safeName(d.title).replace(/\s+/g, '_') + '__' + d.id + '.json'; }
   function ghId(name) { var m = /__([a-z0-9]{6,40})\.json$/i.exec(name); return m ? m[1] : null; }
@@ -449,7 +452,7 @@
       if (!list.length) { dl.innerHTML = '<li class="empty"><p>"' + esc(q) + '"이 들어간 제목이 없습니다.</p></li>'; return; }
       dl.innerHTML = list.map(function (d) {
         return '<li class="deck-row" data-id="' + d.id + '">' +
-          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + Render.slideHTML(d.slides[0] || Model.newSlide(), d.theme) + '</a>' +
+          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + Render.slideHTML(d.slides[0] || Model.newSlide(), d.theme, { deck: d, index: 0 }) + '</a>' +
           '<div class="deck-meta"><a class="deck-title" href="#/edit/' + d.id + '">' + esc(d.title) + '</a>' +
           '<span class="deck-sub">' + d.slides.length + '장, ' + fmtDate(d.updatedAt) + ' 고침</span></div>' +
           '<div class="deck-act"><a class="btn ghost" href="#/edit/' + d.id + '">편집</a>' +
@@ -647,7 +650,7 @@
         n: n, ids: ids, reduce: reduce, toast: toast, silent: !!presenter,
         html: function (i) {
           var s = deck.slides[i], st = Model.slideTitle(s);
-          return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (st ? ': ' + st : '') });
+          return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (st ? ': ' + st : ''), deck: deck, index: i });
         },
         onchange: function (i, step, max) {
           var moved = i !== lastI; lastI = i; cur = i;
@@ -656,7 +659,7 @@
           var notes = $('#notes');
           if (notes && moved) notes.textContent = s.notes || (presenter ? '메모 없음' : '이 장에는 메모가 없습니다.');
           if (presenter) {
-            if (moved) { var nx = deck.slides[cur + 1]; $('#next').innerHTML = nx ? Render.slideHTML(nx, deck.theme) : '<div class="pr-end">마지막 장입니다</div>'; }
+            if (moved) { var nx = deck.slides[cur + 1]; $('#next').innerHTML = nx ? Render.slideHTML(nx, deck.theme, { deck: deck, index: cur + 1 }) : '<div class="pr-end">마지막 장입니다</div>'; }
           } else {
             $('#prog').style.width = ((cur + 1) / n * 100) + '%';
           }

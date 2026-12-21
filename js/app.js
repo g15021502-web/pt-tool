@@ -175,6 +175,7 @@
   }
 
   function printDeck(deck) {
+    if (window.PtPrint) return window.PtPrint.open(deck);   // 인쇄 옵션 창(f-print.js). 없으면 아래 예전 방식
     var root = document.createElement('div');
     root.id = 'print-root';
     root.innerHTML = deck.slides.map(function (s, i) {

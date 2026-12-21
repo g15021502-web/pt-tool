@@ -83,7 +83,7 @@ module.exports = function (t, lib) {
     // 디자인
     await p.click('#rtab-design');
     await p.click('#rpanel-design [data-c=themeMenu]');
-    await p.click('.menu button:has-text("어둡게")');
+    await p.click('.pop button:has-text("어둡게")');   // 색 조합 고르기가 메뉴에서 고르기 창(.pop)으로 바뀜
     eq(await p.getAttribute('#canvas .slide', 'data-theme'), 'dark');
     await p.click('#rpanel-design [data-c=bgColor]');
     assert(await count(p, '.pop') === 1, '배경색 고르기');

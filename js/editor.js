@@ -323,7 +323,7 @@ var Editor = (function () {
       h.loadImage(file).then(function (url) {
         var img = new Image();
         img.onload = function () {
-          if (target && byId(target.id)) { push(); target.src = url; redrawEl(target); changed(); drawPanel(); return; }
+          if (target && byId(target.id)) { push(); target.src = url; delete target.crop; redrawEl(target); changed(); drawPanel(); return; }
           var k = Math.min(1200 / img.naturalWidth, 800 / img.naturalHeight, 1920 / img.naturalWidth);
           var w = Math.round(img.naturalWidth * k), hh = Math.round(img.naturalHeight * k);
           insert(Model.imageEl(url, Math.round((1920 - w) / 2), Math.round((1080 - hh) / 2), w, hh, { fit: 'contain' }));

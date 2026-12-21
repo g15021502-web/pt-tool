@@ -498,3 +498,21 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .pc-lh { display: flex; justify-content: space-between; }
 .pc-v { color: var(--ink); font-variant-numeric: tabular-nums; }
 .pc-crop .hint { margin: 0 0 10px; }
+/* ---------- 차트 (f-chart) ---------- */
+.dlg.chart-dlg { width: min(1080px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; }
+.cd-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.cd-tw { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.cd-t { border-collapse: collapse; width: 100%; }
+.cd-t th, .cd-t td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; font-weight: 400; text-align: left; }
+.cd-t thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; min-width: 120px; }
+.cd-t thead th.cd-c0 { min-width: 140px; }
+.cd-t thead th .btn { margin-top: 6px; }
+.cd-corner { background: var(--surface); color: var(--muted); font-weight: 700; cursor: default; }
+.cd-t .input { min-width: 90px; }
+.cd-num { text-align: right; font-variant-numeric: tabular-nums; }
+.cd-x { width: 1%; white-space: nowrap; }
+.cd-pv { width: 100%; max-height: 46vh; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cd-pv svg { display: block; width: 100%; height: 100%; }
+.cd-tools { display: flex; gap: 8px; margin-top: 12px; }
+.chart-chks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; }
+@media (max-width: 860px) { .cd-body { grid-template-columns: 1fr; } }

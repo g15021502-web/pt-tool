@@ -96,9 +96,10 @@
       if (e.key === 'Escape') { closeMenu(); anchor.focus(); }
     });
     $('button', m).focus();
-    setTimeout(function () { document.addEventListener('pointerdown', outside); }, 0);
+    var tm = setTimeout(function () { document.addEventListener('pointerdown', outside); }, 0);
     function outside(e) { if (!m.contains(e.target)) closeMenu(); }
-    closeMenu.cur = { el: m, off: function () { document.removeEventListener('pointerdown', outside); } };
+    // 열자마자 닫혀도 바깥 누름 감시가 남지 않게 예약도 함께 지운다
+    closeMenu.cur = { el: m, off: function () { clearTimeout(tm); document.removeEventListener('pointerdown', outside); } };
   }
   function closeMenu() { if (closeMenu.cur) { closeMenu.cur.off(); closeMenu.cur.el.remove(); closeMenu.cur = null; } }
 

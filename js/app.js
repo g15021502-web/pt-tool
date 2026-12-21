@@ -427,7 +427,7 @@
       '<select class="input" id="sort" aria-label="정렬"><option value="updated">최근 고친 순</option><option value="created">만든 순</option><option value="title">제목 순</option></select></div>' +
       '<p class="count"><span id="count" aria-live="polite"></span><span class="ghstat" id="ghstat" aria-live="polite"></span></p><ul class="deck-list" id="dl"></ul>' +
       '<p class="appver">앱 버전 ' + APP_VERSION + '</p></main>' +
-      '<input type="file" id="imp" accept=".json,application/json" hidden>';
+      '<input type="file" id="imp" accept=".json,.pptx,.ppt,application/json" hidden>';
 
     var decks = [];
     var sortKey = localStorage.getItem('pt-sort') || 'updated';
@@ -528,6 +528,7 @@
     $('#imp').onchange = function () {
       var f = this.files[0]; this.value = '';
       if (!f) return;
+      if (window.PtPptxIn && /\.pptx?$/i.test(f.name)) { window.PtPptxIn.importFile(f, { save: Store.put, toast: toast }).then(function (d) { if (d) load(); }); return; }   // PowerPoint 파일(f-pptx-in.js)
       readJSONFile(f).then(function (list) {
         return Promise.all(list.map(Store.put)).then(function () { toast('발표 ' + list.length + '개를 가져왔습니다'); load(); });
       }).catch(function (e) { toast('가져오지 못했습니다: ' + (e.message || '파일 형식 확인')); });

@@ -638,3 +638,26 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .tbl-pg .row { margin-bottom: 8px; }
 .tbl-pg .btn.small { flex: 1; padding: 0 8px; }
 @media (pointer: coarse) { .tbl-hd.c { width: 28px; margin-left: -14px; } .tbl-hd.r { height: 28px; margin-top: -14px; } .tbl-grip { width: 40px; height: 40px; } }
+/* ---------- 글 도구 (f-text) ---------- */
+.editor2 .work { position: relative; }
+.find-bar {
+  position: absolute; top: 8px; right: 36px; z-index: 30; width: 440px; max-width: calc(100% - 48px); padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.16);
+}
+.find-bar[hidden] { display: none; }
+.fb-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.fb-row .input { flex: 1; min-width: 0; min-height: 40px; }
+.fb-row .btn.small { min-height: 40px; padding: 0 10px; flex: none; }
+.fb-count { flex: none; min-width: 52px; text-align: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fb-case { display: flex; align-items: center; min-height: 32px; font-size: 14px; }
+.fb-msg { min-height: 1.4em; margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.notes-in.find-hit { outline: 3px solid #f5a524; outline-offset: -1px; }
+::highlight(pt-find) { background-color: #ffe9a8; color: inherit; }
+::highlight(pt-find-cur) { background-color: #f5a524; color: #16202a; }
+.sym-grid { display: grid; grid-template-columns: repeat(8, 40px); gap: 2px; }
+.sym-b { width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; }
+.sym-b:hover, .sym-b:focus-visible { background: #eef1f4; border-color: var(--line-strong); }
+.tb.lcaret { min-width: 22px; width: 22px; padding: 0; margin-left: -4px; font-size: 12px; }
+.tb.t sub, .tb.t sup { font-size: 11px; line-height: 0; }
+.thumb a { pointer-events: none; }
+.dlg .hint[hidden] { display: none; }

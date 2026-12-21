@@ -210,7 +210,7 @@ var Render = (function () {
   function textStyle(s) {
     return 'font-size:' + s.fs + 'px;font-weight:' + s.fw + ';color:' + esc(Model.css(s.color)) + ';text-align:' + s.align + ';line-height:' + s.lh +
       ';font-family:' + FF[s.ff || 'sans'].replace(/"/g, "'") + (s.ls ? ';letter-spacing:' + s.ls + 'em' : '') +
-      (s.fi ? ';font-style:italic' : '') + (s.td ? ';text-decoration:' + s.td : '');
+      (s.fi ? ';font-style:italic' : '') + (s.td ? ';text-decoration:' + s.td : '') + (s.ps ? ';--ps:' + s.ps + 'em' : '');
   }
   function isEmpty(html) { return !html || (!Model.plain(html) && !/<li/i.test(html)); }
   function textBox(e, edit) {

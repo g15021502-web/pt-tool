@@ -20,7 +20,7 @@ sw.js             오프라인 파일 목록(FILES). 새 파일을 만들면 여
 tests/            자동 시험(서비스 워커 목록에는 넣지 않는다)
 ```
 
-기능 파일 자리: `f-table`(표), `f-chart`(차트), `f-arrange`(그룹·잠금·선택 창·서식 복사·도형 추가), `f-picture`(그림 자르기·보정),
+기능 파일 자리: `f-table`(표), `f-chart`(차트), `f-arrange`(그룹·잠금·선택 창·서식 복사), `f-shapes`(도형 추가·선 모양·색 창), `f-picture`(그림 자르기·보정),
 `f-text`(링크·찾기 바꾸기), `f-design`(색 조합·바닥글·배경), `f-slides`(숨기기·여러 슬라이드 보기·확대 축소),
 `f-show`(발표 설정·효과 추가), `f-pptx`(PPT 내보내기), `f-pptx-in`(PPT 가져오기), `f-print`(인쇄 옵션), `f-master`(공통 요소).
 자기 자리가 정해져 있으니 `index.html`과 `sw.js`는 고칠 필요가 없다.
@@ -258,6 +258,19 @@ api.panel.on('change', function (ev, list) {
 
 `canMove`, `canEdit` 같은 훅은 없다. 필요하면 만드는 사람이 `editor.js`에 한 줄 붙이고 이 문서에 적는다.
 
+### 기능 묶음이 더한 갈고리
+
+| 갈고리 | 설명 | 만든 묶음(자세한 것) |
+|---|---|---|
+| `api.arrangeMenu.add(fn)` | `fn(selList)` → `h.menu` 형식 항목 배열. 「정렬」 메뉴의 핵심 항목 뒤에 구분선과 함께 붙는다 | 개체 다루기(`docs/f-arrange.md`) |
+| `api.textHost = { cmd(c, val), state() }` | 홈 탭 글 서식 단추를 다른 요소(표 칸)가 받는 통로. `cmd`가 `true`를 돌려주면 핵심 `textCmd`는 건너뛴다. `state()`는 `{ editing, pt, bold, italic, underline, strikeThrough, color }` 또는 `null`. **하나뿐이므로 덮어쓰지 않는다** | 표(`docs/f-table.md`) |
+| `api.panel.themeBox(fn)` | 서식 칸 「발표 전체 색」 묶음 안쪽을 `fn()`이 돌려주는 HTML로 바꾼다 | 디자인(`docs/f-design.md`) |
+| `colorPop(anchor, { none, sw }, onPick)` | `sw: function (두께)`를 주면 색 창 아래에 두께 고르기(없음·2·4·8)가 나온다 | 도형·선·색(`docs/f-shapes.md`) |
+| 요소 공통 항목 `lock` | 핵심의 끌기·손잡이·지우기·정렬·방향키가 잠긴 요소를 건너뛴다 | 개체 다루기 |
+| `PtPlayer` 옵션 `hidden`·`auto`·`autoEach`·`loop`, 메서드 `pos()`·`setAuto()`·`hasAuto()` | 숨긴 장 건너뛰기, 자동 넘김, 반복. 옵션을 안 넘기면 예전과 같다 | 발표·효과(`docs/f-show.md`) |
+
+각 묶음의 자료 형식(항목 이름·값 범위·예시)은 `docs/f-*.md`에 있다.
+
 ## 6. 처음부터 끝까지: 새 요소 종류 "메모 상자"
 
 ```js
@@ -355,7 +368,6 @@ module.exports = function (t, lib) {
 - 화면 안쪽 기능은 `window.__api` 같은 것을 시험에서 만들지 말고, `page.evaluate` 안에서 `Editor.use(function (api) { window.__api = api; })`를 **편집 화면을 열기 전에** 등록해 얻는다.
 - 서비스 워커는 시험에서 막아 둔다(`serviceWorkers: 'block'`).
 - 일부러 오류를 내는 시험은 끝에 `env.errors.length = 0`으로 비운다.
-- 메뉴를 열자마자 닫으면 옛 문제(바깥 누름 감시가 남음)로 다음 메뉴가 닫힐 수 있으니, 메뉴를 연 뒤 100ms 쉬었다가 닫는다.
 - 기능 파일이 아직 없는 환경을 시험하려고 `page.route('**/js/f-table.js', …)`로 가짜 기능 파일을 끼워 넣는 방법이 `tests/t-ext.js`에 있다.
 - 기능 파일마다 자기 시험 파일(`t-table.js` 등)을 만든다. 다른 사람의 시험 파일은 고치지 않는다.
 

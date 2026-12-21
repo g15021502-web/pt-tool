@@ -111,12 +111,19 @@ var Render = (function () {
   }
 
   /* ---------- 도형 모양 ---------- */
+  // 선 모양: true는 예전 점선 그대로, 'dot'은 둥근 점, 'long'은 긴 점선
+  function dashAttr(d, w) {
+    if (!d) return '';
+    if (d === 'dot') return ' stroke-dasharray="0.1 ' + (w * 2) + '" stroke-linecap="round"';
+    if (d === 'long') return ' stroke-dasharray="' + (w * 6) + ' ' + (w * 3) + '"';
+    return ' stroke-dasharray="' + (w * 3) + ' ' + (w * 2) + '"';
+  }
   function shapeSVG(e) {
     var w = e.w, h = e.h, sw = e.stroke !== 'none' ? e.sw : 0, i = sw / 2;
     var x0 = i, y0 = i, x1 = Math.max(i, w - i), y1 = Math.max(i, h - i), cx = w / 2, cy = h / 2;
     var fill = Model.css(e.fill), stroke = Model.css(e.stroke);
     var paint = ' fill="' + (fill === 'none' ? 'none' : esc(fill)) + '" stroke="' + (sw ? esc(stroke) : 'none') + '" stroke-width="' + sw + '"' +
-      (e.dash && sw ? ' stroke-dasharray="' + (sw * 3) + ' ' + (sw * 2) + '"' : '') + ' stroke-linejoin="round"';
+      (e.dash && sw ? dashAttr(e.dash, sw) : '') + ' stroke-linejoin="round"';
     var P = function (pts) { return '<path d="M' + pts.map(function (p) { return (+p[0].toFixed(2)) + ' ' + (+p[1].toFixed(2)); }).join(' L') + ' Z"' + paint + '/>'; };
     var g;
     switch (e.kind) {
@@ -142,13 +149,58 @@ var Render = (function () {
       case 'callout': var bh = y1 - h * 0.22, rc = Math.min(e.r, (x1 - x0) / 4, (bh - y0) / 3);
         g = '<path d="M' + (x0 + rc) + ' ' + y0 + ' H' + (x1 - rc) + ' Q' + x1 + ' ' + y0 + ' ' + x1 + ' ' + (y0 + rc) + ' V' + (bh - rc) + ' Q' + x1 + ' ' + bh + ' ' + (x1 - rc) + ' ' + bh +
           ' H' + (w * 0.36) + ' L' + (w * 0.2) + ' ' + y1 + ' L' + (w * 0.24) + ' ' + bh + ' H' + (x0 + rc) + ' Q' + x0 + ' ' + bh + ' ' + x0 + ' ' + (bh - rc) + ' V' + (y0 + rc) + ' Q' + x0 + ' ' + y0 + ' ' + (x0 + rc) + ' ' + y0 + ' Z"' + paint + '/>'; break;
-      case 'line': case 'arrowLine':
-        var lw = Math.max(1, e.sw), hs = lw * 3.2, ax0 = e.arrowS ? hs : 0, ax1 = e.arrowE ? w - hs : w;
+      case 'pill': var rp = Math.min(x1 - x0, y1 - y0) / 2;
+        g = '<rect x="' + x0 + '" y="' + y0 + '" width="' + (x1 - x0) + '" height="' + (y1 - y0) + '" rx="' + rp + '"' + paint + '/>'; break;
+      case 'pentagon': var pw = x1 - x0, ph = y1 - y0;
+        g = P([[cx, y0], [x1, y0 + ph * 0.38], [x1 - pw * 0.19, y1], [x0 + pw * 0.19, y1], [x0, y0 + ph * 0.38]]); break;
+      case 'octagon': var ok = Math.min(x1 - x0, y1 - y0) * 0.29;
+        g = P([[x0 + ok, y0], [x1 - ok, y0], [x1, y0 + ok], [x1, y1 - ok], [x1 - ok, y1], [x0 + ok, y1], [x0, y1 - ok], [x0, y0 + ok]]); break;
+      case 'plus': var ax = (x1 - x0) / 3, ay = (y1 - y0) / 3;
+        g = P([[x0 + ax, y0], [x1 - ax, y0], [x1 - ax, y0 + ay], [x1, y0 + ay], [x1, y1 - ay], [x1 - ax, y1 - ay], [x1 - ax, y1], [x0 + ax, y1], [x0 + ax, y1 - ay], [x0, y1 - ay], [x0, y0 + ay], [x0 + ax, y0 + ay]]); break;
+      case 'parallelogram': var pk = Math.min((x1 - x0) * 0.25, (x1 - x0) * 0.5);
+        g = P([[x0 + pk, y0], [x1, y0], [x1 - pk, y1], [x0, y1]]); break;
+      case 'trapezoid': var tk = (x1 - x0) * 0.2;
+        g = P([[x0 + tk, y0], [x1 - tk, y0], [x1, y1], [x0, y1]]); break;
+      case 'arrowU': var uh = Math.min(h * 0.45, w * 0.9), ut = w * 0.25;
+        g = P([[x0 + ut, y1], [x0 + ut, y0 + uh], [x0, y0 + uh], [cx, y0], [x1, y0 + uh], [x1 - ut, y0 + uh], [x1 - ut, y1]]); break;
+      case 'arrowD': var dh = Math.min(h * 0.45, w * 0.9), dt = w * 0.25;
+        g = P([[x0 + dt, y0], [x0 + dt, y1 - dh], [x0, y1 - dh], [cx, y1], [x1, y1 - dh], [x1 - dt, y1 - dh], [x1 - dt, y0]]); break;
+      case 'arrowLR': var lh = Math.min(w * 0.3, h * 0.9), lt = h * 0.25;
+        g = P([[x0, cy], [x0 + lh, y0], [x0 + lh, y0 + lt], [x1 - lh, y0 + lt], [x1 - lh, y0], [x1, cy], [x1 - lh, y1], [x1 - lh, y1 - lt], [x0 + lh, y1 - lt], [x0 + lh, y1]]); break;
+      case 'ring': var rx = Math.max(0, (x1 - x0) / 2), ry = Math.max(0, (y1 - y0) / 2), th = Math.min(rx, ry) * 0.45, ix = Math.max(0, rx - th), iy = Math.max(0, ry - th);
+        g = '<path fill-rule="evenodd" d="M' + (cx - rx) + ' ' + cy + ' a' + rx + ' ' + ry + ' 0 1 0 ' + (rx * 2) + ' 0 a' + rx + ' ' + ry + ' 0 1 0 ' + (-rx * 2) + ' 0 Z M' + (cx - ix) + ' ' + cy +
+          ' a' + ix + ' ' + iy + ' 0 1 0 ' + (ix * 2) + ' 0 a' + ix + ' ' + iy + ' 0 1 0 ' + (-ix * 2) + ' 0 Z"' + paint + '/>'; break;
+      case 'cylinder': var cw = Math.max(0, (x1 - x0) / 2), ce = Math.min((y1 - y0) * 0.16, cw);
+        g = '<path d="M' + x0 + ' ' + (y0 + ce) + ' V' + (y1 - ce) + ' A' + cw + ' ' + ce + ' 0 0 0 ' + x1 + ' ' + (y1 - ce) + ' V' + (y0 + ce) + ' Z"' + paint + '/>' +
+          '<ellipse cx="' + cx + '" cy="' + (y0 + ce) + '" rx="' + cw + '" ry="' + ce + '"' + paint + '/>'; break;
+      case 'bracketL': case 'bracketR':
+        // 선만 그린다(채우기 없음). 팔 길이는 상자 너비 안에서 높이의 일부로 제한
+        var bl = Math.min(x1 - x0, Math.max(8, (y1 - y0) * 0.12)), bp = paint.replace(/ fill="[^"]*"/, ' fill="none"');
+        g = e.kind === 'bracketL' ? '<path d="M' + (x0 + bl) + ' ' + y0 + ' H' + x0 + ' V' + y1 + ' H' + (x0 + bl) + '"' + bp + '/>' :
+          '<path d="M' + (x1 - bl) + ' ' + y0 + ' H' + x1 + ' V' + y1 + ' H' + (x1 - bl) + '"' + bp + '/>'; break;
+      case 'line': case 'arrowLine': case 'elbow': case 'elbowArrow':
+        var lw = Math.max(1, e.sw), hs = lw * 3.2, ah = e.ah === 'open' || e.ah === 'dot' ? e.ah : 'tri', ar = lw * 1.6, pad = ah === 'open' ? lw * 0.6 : ah === 'dot' ? ar * 2 : hs;
+        var ax0 = e.arrowS ? pad : 0, ax1 = e.arrowE ? w - pad : w, elb = e.kind === 'elbow' || e.kind === 'elbowArrow';
         var col = esc(stroke === 'none' ? 'var(--ink)' : stroke);
-        g = '<line x1="' + ax0 + '" y1="' + cy + '" x2="' + ax1 + '" y2="' + cy + '" stroke="' + col + '" stroke-width="' + lw + '"' +
-          (e.dash ? ' stroke-dasharray="' + (lw * 3) + ' ' + (lw * 2) + '"' : '') + ' stroke-linecap="' + (e.arrowS || e.arrowE ? 'butt' : 'round') + '"/>';
-        if (e.arrowE) g += '<path d="M' + w + ' ' + cy + ' L' + (w - hs) + ' ' + (cy - hs * 0.6) + ' L' + (w - hs) + ' ' + (cy + hs * 0.6) + ' Z" fill="' + col + '"/>';
-        if (e.arrowS) g += '<path d="M0 ' + cy + ' L' + hs + ' ' + (cy - hs * 0.6) + ' L' + hs + ' ' + (cy + hs * 0.6) + ' Z" fill="' + col + '"/>';
+        if (elb) {
+          // 가로-세로-가로로 꺾인다. 위·아래는 선 굵기의 절반만큼 띄워 잘리지 않게 한다
+          var ey0 = Math.min(lw / 2, h / 2), ey1 = Math.max(h - lw / 2, h / 2);
+          g = '<path d="M' + ax0 + ' ' + ey0 + ' H' + (w / 2) + ' V' + ey1 + ' H' + ax1 + '" fill="none" stroke="' + col + '" stroke-width="' + lw + '"' + dashAttr(e.dash, lw) + ' stroke-linejoin="round"' +
+            (e.dash === 'dot' ? '' : ' stroke-linecap="' + (e.arrowS || e.arrowE ? 'butt' : 'round') + '"') + '/>';
+          var ya = ey0, yb = ey1;
+        } else {
+          g = '<line x1="' + ax0 + '" y1="' + cy + '" x2="' + ax1 + '" y2="' + cy + '" stroke="' + col + '" stroke-width="' + lw + '"' +
+            (e.dash ? (e.dash === true ? ' stroke-dasharray="' + (lw * 3) + ' ' + (lw * 2) + '"' : dashAttr(e.dash, lw)) : '') + (e.dash === 'dot' ? '' : ' stroke-linecap="' + (e.arrowS || e.arrowE ? 'butt' : 'round') + '"') + '/>';
+          ya = yb = cy;
+        }
+        // 화살표 머리: 끝은 오른쪽을 향하고(yb), 시작은 왼쪽을 향한다(ya)
+        var head = function (tx, ty, dir) {
+          if (ah === 'open') return '<path d="M' + (tx - dir * hs) + ' ' + (ty - hs * 0.6) + ' L' + tx + ' ' + ty + ' L' + (tx - dir * hs) + ' ' + (ty + hs * 0.6) + '" fill="none" stroke="' + col + '" stroke-width="' + lw + '" stroke-linecap="round" stroke-linejoin="round"/>';
+          if (ah === 'dot') return '<circle cx="' + (tx - dir * ar) + '" cy="' + ty + '" r="' + ar + '" fill="' + col + '"/>';
+          return '<path d="M' + tx + ' ' + ty + ' L' + (tx - dir * hs) + ' ' + (ty - hs * 0.6) + ' L' + (tx - dir * hs) + ' ' + (ty + hs * 0.6) + ' Z" fill="' + col + '"/>';
+        };
+        if (e.arrowE) g += head(ah === 'open' ? w - lw * 0.6 : w, yb, 1);
+        if (e.arrowS) g += head(ah === 'open' ? lw * 0.6 : 0, ya, -1);
         break;
       default: g = '<rect x="' + x0 + '" y="' + y0 + '" width="' + (x1 - x0) + '" height="' + (y1 - y0) + '"' + paint + '/>';
     }
@@ -192,7 +244,7 @@ var Render = (function () {
       if (empty) cls += ' blank';
       inner = textBox(e, edit);
     } else if (e.type === 'shape') {
-      var line = e.kind === 'line' || e.kind === 'arrowLine';
+      var line = e.kind === 'line' || e.kind === 'arrowLine' || e.kind === 'elbow' || e.kind === 'elbowArrow';
       inner = shapeSVG(e) + (!line && (e.html || edit) ? textBox(e, edit) : '');
     } else if (e.type === 'image') {
       if (e.src) inner = '<img src="' + esc(e.src) + '" alt="' + esc(e.alt) + '" draggable="false" style="object-fit:' + e.fit + (e.r ? ';border-radius:' + e.r + 'px' : '') + '">';

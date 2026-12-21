@@ -516,3 +516,11 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .cd-tools { display: flex; gap: 8px; margin-top: 12px; }
 .chart-chks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; }
 @media (max-width: 860px) { .cd-body { grid-template-columns: 1fr; } }
+
+/* ---------- 도형·선·색 (f-shapes) ---------- */
+.shapes .pop-h:not(:first-child) { margin-top: 10px; }
+.hex-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.hex-row .input { width: 110px; min-height: 36px; }
+.sw-recent { margin-bottom: 8px; }
+.sw-w { margin-bottom: 2px; }
+.colors .pop-row { flex-wrap: wrap; }

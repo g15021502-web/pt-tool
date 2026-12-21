@@ -695,3 +695,15 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   .statusbar { position: sticky; bottom: 0; z-index: 8; }
   .statusbar .st-zoom { display: none; }
 }
+
+/* ---------- 공통 요소·배치·화면 선 (f-master) ---------- */
+.mst-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 6px 4px 16px; background: var(--primary); color: var(--primary-ink); border-radius: 4px; font-size: 15px; font-weight: 600; }
+.mst-bar span { flex: 1; min-width: 0; }
+.mst-bar .btn { background: #fff; color: var(--primary); border-color: #fff; }
+.mst-bar .btn:hover { background: #e8eef7; }
+.editor2.master-mode > .thumbs { opacity: .4; }
+.mst-ln { position: absolute; pointer-events: none; }
+.mst-ln.gr { background: rgba(31, 95, 173, .2); }
+.mst-ln.ce { background: rgba(214, 51, 108, .6); }
+.mst-ln.sf { outline: 1px dotted #0f766e; outline-offset: 0; }
+.pop.mst-lines { min-width: 260px; padding: 10px 12px; }

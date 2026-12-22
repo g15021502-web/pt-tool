@@ -295,4 +295,21 @@ module.exports = function (t, lib) {
     await env.page.waitForSelector('.toast.show:has-text("바꾸지 못했습니다")', { timeout: 20000 });
     lib.eq(await count(env), 1);
   });
+
+  t.test('바깥선(outline)으로 두른 강조 표시도 옮긴다', async function (env) {
+    var d = await convert(env, doc('.hot{position:absolute;left:200px;top:300px;width:600px;height:100px;outline:5px solid #cc3300;outline-offset:-2px}',
+      '<section class="slide"><div class="hot">강조</div></section>'));
+    var box = d.slides[0].els.filter(function (e) { return e.type === 'shape' && e.stroke === '#cc3300'; })[0];
+    lib.assert(box, '테두리 상자가 없음: ' + JSON.stringify(d.slides[0].els));
+    // 앱 도형의 선은 상자 안쪽에 그려지므로, 선의 바깥 가장자리가 상자가 된다
+    lib.assert(box.sw === 5 && near(box.x, 197, 1) && near(box.y, 297, 1) && near(box.w, 606, 1) && near(box.h, 106, 1), JSON.stringify(box));
+  });
+
+  t.test('단계가 지나치게 많으면 알리고 만들지 않는다', async function (env) {
+    await convertNo(env, doc('', '<section class="slide" data-steps="31"><p>글</p></section>'));
+    await env.page.click('#hx-convert');
+    await env.page.click('dialog button[value=ok]');
+    await env.page.waitForSelector('.toast.show:has-text("단계가 너무 많")', { timeout: 30000 });
+    lib.eq(await count(env), 1);
+  });
 };

@@ -114,7 +114,7 @@ var PtHtmlConv = (function () {
     return items.length && items.every(function (li) {
       var cs = ctx.win.getComputedStyle(li);
       return li.tagName === 'LI' && cs.listStyleType !== 'none' && !color(cs.backgroundColor) &&
-        !px(cs.borderTopWidth) && !px(cs.borderBottomWidth) && !px(cs.borderLeftWidth) && isTextBlock(ctx, li);
+        !px(cs.borderTopWidth) && !px(cs.borderBottomWidth) && !px(cs.borderLeftWidth) && !(px(cs.outlineWidth) && cs.outlineStyle !== 'none') && isTextBlock(ctx, li);
     });
   }
   // 화면에서 줄이 바뀐 자리를 글자 위치로 찾는다. 앱 글꼴·상자 폭이 조금 달라도 원본과 같은 자리에서 나눈다
@@ -344,11 +344,19 @@ var PtHtmlConv = (function () {
     if (bg || all) rectShape(ctx, x, y, w, h, bg, order, { kind: kind, r: round(radius * ctx.k), stroke: all ? sides[0].c.hex : 'none', sw: all ? round(sides[0].w * ctx.k) : 0, dash: all && sides[0].dash });
     if (look.image && w >= 2 && h >= 2) addImage(ctx, look.image, { left: x, top: y, width: w, height: h }, fitOf(cs), '', order);
     if (look.shade) rectShape(ctx, x, y, w, h, look.shade, order, { kind: kind, r: round(radius * ctx.k) });
-    if (all) return;
-    if (sides[0].w) rectShape(ctx, x, y, w, sides[0].w, sides[0].c, order);
-    if (sides[1].w) rectShape(ctx, x + w - sides[1].w, y, sides[1].w, h, sides[1].c, order);
-    if (sides[2].w) rectShape(ctx, x, y + h - sides[2].w, w, sides[2].w, sides[2].c, order);
-    if (sides[3].w) rectShape(ctx, x, y, sides[3].w, h, sides[3].c, order);
+    if (!all) {
+      if (sides[0].w) rectShape(ctx, x, y, w, sides[0].w, sides[0].c, order);
+      if (sides[1].w) rectShape(ctx, x + w - sides[1].w, y, sides[1].w, h, sides[1].c, order);
+      if (sides[2].w) rectShape(ctx, x, y + h - sides[2].w, w, sides[2].w, sides[2].c, order);
+      if (sides[3].w) rectShape(ctx, x, y, sides[3].w, h, sides[3].c, order);
+    }
+    // 바깥선(outline): 앱 도형의 선은 안쪽에 그려지므로 선의 바깥 가장자리를 상자로 잡는다
+    var ow = px(cs.outlineWidth), st = cs.outlineStyle, oc = ow && st !== 'none' && st !== 'hidden' ? color(cs.outlineColor) : null;
+    if (oc) {
+      var out = px(cs.outlineOffset) + ow;
+      rectShape(ctx, x - out, y - out, w + out * 2, h + out * 2, null, order, { kind: kind, r: round(radius * ctx.k), stroke: oc.hex, sw: round(ow * ctx.k),
+        dash: st === 'dashed' ? true : st === 'dotted' ? 'dot' : false });
+    }
   }
   // ::before·::after 로 그린 칸 선처럼 자리를 잡아 놓은 것
   function pseudo(ctx, el, which, order) {
@@ -583,7 +591,8 @@ var PtHtmlConv = (function () {
           var shown = s.cloneNode(true);
           $$('script,style,template,noscript', shown).forEach(function (x) { x.parentNode.removeChild(x); });
           if (shown.textContent.replace(/\s+/g, ' ').length > MAX_TEXT) throw new Error((i + 1) + '장에 글이 너무 많아 바꿀 수 없습니다');
-          var n = Math.min(MAX_STEPS, kit.nSteps(s)), states = [];
+          var n = kit.nSteps(s), states = [];
+          if (n > MAX_STEPS) throw new Error((i + 1) + '장에 단계가 너무 많아 바꿀 수 없습니다');
           var one = function (k) {
             return breathe().then(function () {
               if (progress(i + 1, slides.length) === false) throw new Error('그만두었습니다');

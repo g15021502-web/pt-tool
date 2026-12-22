@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 22. (18)';
+  var APP_VERSION = '2026. 12. 22. (19)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -463,7 +463,7 @@
 
   // HTML 발표 화면(f-html.js)에 넘기는 공용 도구
   function htmlTools() {
-    return { app: app, toast: toast, ask: ask, Store: Store, download: download, safeName: safeName, loadImage: loadImage,
+    return { app: app, toast: toast, ask: ask, newDeck: newDeck, Store: Store, download: download, safeName: safeName, loadImage: loadImage,
       loadFontCSS: loadFontCSS, goPresent: goPresent, back: back, GH: GH, ghSync: ghSync, setTeardown: function (f) { teardown = f; } };
   }
 

@@ -326,6 +326,27 @@ var PtHtml = (function () {
     });
   }
 
+  // 고른 장만 보이게 한다. 발표 스크립트가 붙이던 표시(on 등)를 대신 붙인다(저장에는 안 들어감)
+  function showSlide(fdoc, slides, i) {
+    var at = function (m) { return fdoc.querySelector('[data-pt-n="' + m.getAttribute('data-pt-n') + '"]'); };
+    var s = at(slides[i]);
+    if (!s) return null;
+    slides.forEach(function (m) {
+      var e = at(m);
+      if (!e || e === fdoc.body) return;
+      e.setAttribute('data-pt-slide', '');
+      e.removeAttribute('data-pt-cur');
+    });
+    if (s !== fdoc.body) {
+      s.setAttribute('data-pt-cur', '');
+      s.classList.add('on', 'active', 'present', 'current');
+      s.removeAttribute('hidden');
+      s.removeAttribute('aria-hidden');
+      if (fdoc.defaultView.getComputedStyle(s).display === 'none') s.style.display = 'block';
+    }
+    return s;
+  }
+
   function hasText(el) {
     return Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); });
   }
@@ -361,6 +382,7 @@ var PtHtml = (function () {
       '<h1 class="hx-title">' + esc(deck.title) + '</h1><span class="hx-tag">HTML 발표</span><div class="grow"></div>' +
       '<button type="button" class="btn ghost" id="hx-undo">실행 취소</button>' +
       '<button type="button" class="btn ghost" id="hx-redo">다시 실행</button>' +
+      '<button type="button" class="btn ghost" id="hx-convert">앱 상자로 바꾸기</button>' +
       '<button type="button" class="btn ghost" id="hx-save">HTML 파일로 저장</button>' +
       '<button type="button" class="btn accent" id="hx-present">발표</button></header>' +
       '<div class="hx-body">' +
@@ -508,21 +530,8 @@ var PtHtml = (function () {
     function frameSlide() { return fdoc ? fdoc.querySelector('[data-pt-n="' + slides[cur].getAttribute('data-pt-n') + '"]') : null; }
     // 고른 장만 보이게 한다. 발표 스크립트가 붙이던 표시(on 등)를 대신 붙인다(저장에는 안 들어감)
     function apply() {
-      var s = frameSlide();
+      var s = fdoc && showSlide(fdoc, slides, cur);
       if (!s) return;
-      slides.forEach(function (m) {
-        var e = fdoc.querySelector('[data-pt-n="' + m.getAttribute('data-pt-n') + '"]');
-        if (!e || e === fdoc.body) return;
-        e.setAttribute('data-pt-slide', '');
-        e.removeAttribute('data-pt-cur');
-      });
-      if (s !== fdoc.body) {
-        s.setAttribute('data-pt-cur', '');
-        s.classList.add('on', 'active', 'present', 'current');
-        s.removeAttribute('hidden');
-        s.removeAttribute('aria-hidden');
-        if (fdoc.defaultView.getComputedStyle(s).display === 'none') s.style.display = 'block';
-      }
       step = Math.min(step, nSteps(s));
       showStep(s, step);
       drawSteps(s);
@@ -765,6 +774,40 @@ var PtHtml = (function () {
       h.download(h.safeName(deck.title) + '.html', serialize(doc), 'application/octet-stream');
     }
 
+    /* ----- 앱 상자로 바꾸기(f-html-conv.js) ----- */
+    var converting = false;
+    function convert() {
+      if (converting) return;
+      endEdit(); save();
+      h.ask('앱 상자로 바꿔 새 발표를 만들까요?', {
+        text: '글·그림·표를 앱에서 옮기고 키울 수 있게 됩니다. 글꼴이 조금 달라질 수 있고(줄은 원본에서 보이던 자리에서 나눕니다), 그린 그림은 한 장의 그림이 되며, 누르면 나오는 효과는 앱 방식으로 바뀝니다. 원본 HTML 발표는 그대로 남습니다.',
+        ok: '만들기'
+      }).then(function (ok) {
+        if (ok === null || gone) return;
+        converting = true;
+        var btn = $('#hx-convert');
+        btn.disabled = true;
+        var kit = { master: master, findSlides: findSlides, editCopy: editCopy, showSlide: showSlide, showStep: showStep, nSteps: nSteps, noteOf: noteOf, whenReady: whenReady, sandbox: SANDBOX_EDIT };
+        var src = serialize(doc);
+        PtHtmlConv.convert(src, font, kit, function (i, n) {
+          if (!gone) btn.textContent = '바꾸는 중 ' + i + '/' + n;
+          return !gone;
+        }).then(function (r) {
+          if (gone) return;
+          var made = h.newDeck((deck.title + ' (앱 상자)').slice(0, 120), r.slides);
+          return h.Store.put(made).then(function () {
+            h.toast(r.failed ? '새 발표를 만들었습니다. 그림 ' + r.failed + '개는 옮기지 못했습니다' : '새 발표를 만들었습니다');
+            location.hash = '#/edit/' + made.id;
+          });
+        }).catch(function (e) {
+          if (!gone) h.toast('바꾸지 못했습니다: ' + (e && e.message || '알 수 없는 오류'));
+        }).then(function () {
+          converting = false;
+          if (!gone) { btn.disabled = false; btn.textContent = '앱 상자로 바꾸기'; }
+        });
+      });
+    }
+
     /* ----- 화면 단추 ----- */
     function move(d) {
       var j = cur + d;
@@ -839,6 +882,7 @@ var PtHtml = (function () {
     $('#hx-undo').onclick = undo;
     $('#hx-redo').onclick = redo;
     $('#hx-save').onclick = exportNow;
+    $('#hx-convert').onclick = convert;
     $('#hx-present').onclick = function () { endEdit(); save(); h.goPresent(deck.id, cur, 'edit'); };
     $('#hx-steps').onclick = function (e) { var b = e.target.closest('button[data-k]'); if (b) { endEdit(); setStep(+b.getAttribute('data-k')); } };
     $('#hx-notes').onclick = function () { endEdit(); notesOn = !notesOn; applyNotes(); };

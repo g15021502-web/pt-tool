@@ -266,22 +266,37 @@ var PtHtml = (function () {
   function isBr(n) { return !!n && n.nodeName === 'BR'; }
   // 글을 바로 고치는 칸은 원본의 들여쓰기·줄바꿈까지 보여 주므로, 고치기 전에 화면에서 보이던 대로 모은다
   function collapse(el, win) {
-    var block = function (n) { return !!n && n.nodeType === 1 && win.getComputedStyle(n).display !== 'inline'; };
+    // inline-block 단추나 숨긴 조각 옆의 띄어쓰기는 화면에 보이므로, 덩어리(block) 옆만 지운다
+    var block = function (n) { return !!n && n.nodeType === 1 && /^(block|flex|grid|table|list-item|flow-root)/.test(win.getComputedStyle(n).display); };
+    // 문장 속 조각을 고칠 때 가장자리 띄어쓰기는 옆 낱말과의 사이라 남긴다
+    var edges = el.hasAttribute('data-pt-wrap') || win.getComputedStyle(el).display !== 'inline';
     textNodes(el).forEach(function (t) {
       if (/^(pre|break-spaces)/.test(win.getComputedStyle(t.parentNode).whiteSpace)) return;
       var v = t.nodeValue.replace(/[\t\n\r ]+/g, ' ');
-      var first = !t.previousSibling && t.parentNode === el, last = !t.nextSibling && t.parentNode === el;
+      var first = edges && !t.previousSibling && t.parentNode === el, last = edges && !t.nextSibling && t.parentNode === el;
       if (first || isBr(t.previousSibling)) v = v.replace(/^ /, '');
       if (last || isBr(t.nextSibling)) v = v.replace(/ $/, '');
       if (v === ' ' && (block(t.previousSibling) || block(t.nextSibling))) v = '';
       t.nodeValue = v;
     });
   }
-  // Enter로 넣은 줄바꿈 문자를 <br>로. 끝에 하나 덧붙는 것은 커서 자리용이라 버린다
-  function breakLines(root) {
+  // Enter로 넣은 줄바꿈 문자를 <br>로. 맨 끝에 하나 덧붙는 것은 커서 자리용이라 버린다.
+  // keep: 원래 줄바꿈 문자를 그대로 보이던 요소(pre)의 번호
+  function breakLines(root, keep) {
     var list = textNodes(root).filter(function (t) { return t.nodeValue; }), end = list[list.length - 1];
-    if (end) end.nodeValue = end.nodeValue.replace(/\n$/, '');
+    var inPre = function (t) {
+      for (var e = t.parentNode; e && e !== root; e = e.parentNode) if (keep[e.getAttribute('data-pt-n')]) return true;
+      return false;
+    };
+    var atEnd = function (n) {
+      for (; n !== root; n = n.parentNode) {
+        for (var x = n.nextSibling; x; x = x.nextSibling) if (x.nodeType !== 3 || x.nodeValue) return false;
+      }
+      return true;
+    };
+    if (end && !inPre(end) && atEnd(end)) end.nodeValue = end.nodeValue.replace(/\n$/, '');
     list.forEach(function (t) {
+      if (inPre(t)) return;
       var parts = t.nodeValue.split('\n');
       if (parts.length < 2) return;
       parts.forEach(function (p, i) {
@@ -335,9 +350,10 @@ var PtHtml = (function () {
     var doc = master(deck.html.src), slides = findSlides(doc);
     var cur = Math.max(0, Math.min(slides.length - 1, +q.i || 0)), step = 1;
     var undoStack = [], redoStack = [], frame = null, fdoc = null, font = '', gone = false;
-    var editing = null, before = null, preText = false, pics = null, picTarget = null, notesOn = false;
+    var editing = null, before = null, preText = false, preInside = {}, pics = null, picTarget = null, notesOn = false;
     var saveT = null, upT = null, dirty = false, rev = 0, lastSave = Promise.resolve();
     var pending = !deck.gh || deck.updatedAt > deck.gh.at;   // GitHub에 올릴 것이 남았는지
+    var wrote = new Set([deck.updatedAt]), failing = false;  // 이 화면이 읽었거나 쓴 저장본의 시각
 
     h.app.innerHTML =
       '<div class="hx">' +
@@ -367,18 +383,40 @@ var PtHtml = (function () {
     function snapshot() { return docString(doc, doc.documentElement); }
 
     /* ----- 저장 ----- */
-    // 저장이 끝나야 '고친 것 없음'으로 본다. 실패하면 다음 기회에 다시 쓴다
+    // 고치는 동안 다른 기기의 더 새 판이 들어왔으면 덮어쓰지 않고, 여기서 고친 것은 사본으로 남긴다
+    function keepAsCopy() {
+      deck.id = Model.uid();
+      deck.title = (deck.title + ' (이 기기 사본)').slice(0, 120);
+      delete deck.gh; delete deck.sample;
+      deck.createdAt = deck.updatedAt;
+      pending = true;
+      if (!gone) {
+        history.replaceState(null, '', '#/edit/' + deck.id);
+        $('.hx-title').textContent = deck.title;
+      }
+      h.toast('다른 곳에서 더 새로 고친 판이 있어, 여기서 고친 것은 사본으로 남깁니다');
+      return h.Store.put(deck);
+    }
+    // 저장이 끝나야 '고친 것 없음'으로 본다. 실패하면 잠시 뒤 다시 쓴다
     function save() {
       clearTimeout(saveT);
       if (!dirty) return;
-      var mine = rev;
+      var mine = rev, id = deck.id, theirs = false;
       deck.html = { src: serialize(doc), n: slides.length };
       deck.updatedAt = Date.now();
-      lastSave = h.Store.update(deck.id, function (old) {
+      wrote.add(deck.updatedAt);
+      lastSave = h.Store.update(id, function (old) {
+        if (old && !wrote.has(old.updatedAt)) { theirs = true; return null; }
         if (old && old.gh && (!deck.gh || old.gh.at >= deck.gh.at)) deck.gh = old.gh;
         return deck;
-      }).then(function () { if (mine === rev) dirty = false; })
-        .catch(function (e) { h.toast('저장하지 못했습니다: ' + (e && e.message || '저장 공간 확인')); });
+      }).then(function () { return theirs && deck.id === id ? keepAsCopy() : null; })
+        .then(function () { if (mine === rev) dirty = false; failing = false; })
+        .catch(function (e) {
+          if (!failing) h.toast('저장하지 못했습니다: ' + (e && e.message || '저장 공간 확인'));
+          failing = true;
+          pending = true;
+          if (!gone) { clearTimeout(saveT); saveT = setTimeout(save, 4000); clearTimeout(upT); upT = setTimeout(function () { upload(true); }, 15000); }
+        });
     }
     function upload(quiet) {
       clearTimeout(upT);
@@ -527,7 +565,10 @@ var PtHtml = (function () {
         el.appendChild(host);
       }
       var win = fdoc.defaultView;
-      preText = /^(pre|break-spaces)/.test(win.getComputedStyle(host).whiteSpace);
+      var isPre = function (e) { return /^(pre|break-spaces)/.test(win.getComputedStyle(e).whiteSpace); };
+      preText = isPre(host);
+      preInside = {};
+      $$('*', host).forEach(function (e) { if (isPre(e)) preInside[e.getAttribute('data-pt-n')] = true; });
       before = snapshot();
       collapse(host, win);
       host.setAttribute('contenteditable', 'plaintext-only');
@@ -557,7 +598,7 @@ var PtHtml = (function () {
       var old = {};
       $$('*', m).forEach(function (e) { old[e.getAttribute('data-pt-n')] = e; });
       var copy = el.cloneNode(true);
-      if (!preText) breakLines(copy);
+      if (!preText) breakLines(copy, preInside);
       m.innerHTML = copy.innerHTML;
       $$('*', m).forEach(function (e) {
         var o = old[e.getAttribute('data-pt-n')];
@@ -578,7 +619,7 @@ var PtHtml = (function () {
       if (!m) return;
       var nodes = textNodes(m).filter(function (n) { return n.nodeValue.trim(); });
       if (!nodes.length) return;
-      var old = nodes.map(function (n) { return n.nodeValue.trim(); });
+      var old = nodes.map(function (n) { return n.nodeValue.replace(/\s+/g, ' ').trim(); });
       askParts(old).then(function (now) {
         if (!now || gone || now.join('\n') === old.join('\n')) return;
         push();

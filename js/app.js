@@ -240,81 +240,107 @@
   function ghUpload(d, r) {
     var path = ghPath(d), text = JSON.stringify(plainDeck(d), null, 1), at = d.updatedAt;
     var msg = '발표 저장: ' + d.title;
-    var p = (r && r.path !== path)
-      ? GH.write(path, text, null, msg).then(function (sha) { return GH.remove(r.path, r.sha, '발표 이름 바뀜: ' + d.title).then(function () { return sha; }); })
-      : GH.write(path, text, r && r.sha, msg);
-    return p.then(function (sha) { return markSynced(d.id, { path: path, sha: sha, at: at }); });
+    var renamed = !!r && r.path !== path;
+    // 새 이름으로 올린 기록을 먼저 남긴다. 옛 파일 지우기에 실패하면 다음 맞춤 때 정리한다
+    return GH.write(path, text, renamed || !r ? null : r.sha, msg)
+      .then(function (sha) { return markSynced(d.id, { path: path, sha: sha, at: at }); })
+      .then(function () { return renamed ? GH.remove(r.path, r.sha, '발표 이름 바뀜: ' + d.title) : null; });
+  }
+  function removeFiles(files, msg) {
+    return files.reduce(function (p, f) { return p.then(function () { return GH.remove(f.path, f.sha, msg); }); }, Promise.resolve());
+  }
+  // 같은 발표의 파일이 둘 이상이면(이름 바꾸다 끊긴 경우 등) 나중에 고친 것만 남기고 그 파일을 돌려준다
+  function newest(files, id) {
+    if (files.length < 2) return Promise.resolve(files[0]);
+    return Promise.all(files.map(function (f) {
+      return GH.read(f.path).then(function (rd) { return { f: f, d: rd && rd.id === id ? rd : null }; });
+    })).then(function (list) {
+      // 고친 시각이 같으면 지금 이름과 같은 파일을 남긴다
+      var mine = list.filter(function (x) { return x.d; }).map(function (x) {
+        return { f: x.f, at: +x.d.updatedAt || 0, here: x.f.path === ghPath(cleanDeck(x.d, true)) };
+      });
+      mine.sort(function (a, b) { return (b.at - a.at) || (b.here - a.here); });
+      if (!mine.length) return files[0];
+      return removeFiles(mine.slice(1).map(function (x) { return x.f; }), '겹친 발표 파일 정리').then(function () { return mine[0].f; });
+    });
+  }
+
+  // 발표 하나 맞추기. 맞추기를 시작한 뒤에 지우거나 고쳤을 수 있으니 지금 저장된 것을 본다
+  function syncOne(id, files, anyRemote, res) {
+    return Store.get(id).then(function (d) {
+      if (!d || GH.deleted().indexOf(id) > -1) return null;
+      // 손대지 않은 예시 발표는 올리지 않는다. 저장소에 이미 발표가 있으면 이 기기의 예시는 치운다
+      if (d.sample && d.updatedAt === d.createdAt && !d.gh && !files.length) return anyRemote ? Store.remove(id) : null;
+      return newest(files, id).then(function (r) {
+        var changed = !d.gh || d.updatedAt > d.gh.at;
+        if (!r) {
+          // 다른 기기에서 지운 발표: 여기서 고친 게 없으면 여기서도 지운다
+          if (d.gh && d.gh.sha && !changed) return Store.remove(id).then(function () { res.del++; });
+          return ghUpload(d, null).then(function () { res.up++; });
+        }
+        if (d.gh && d.gh.sha === r.sha) {
+          return changed || d.gh.path !== ghPath(d) ? ghUpload(d, r).then(function () { res.up++; }) : null;
+        }
+        return GH.read(r.path).then(function (rd) {
+          var nd = cleanDeck(rd, true);
+          if (nd.id !== id) return null;
+          return Store.get(id).then(function (now) {
+            if (!now) return null;
+            if (nd.updatedAt > now.updatedAt) {
+              nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+              return Store.update(id, function (cur) { return cur && nd.updatedAt > cur.updatedAt ? nd : null; })
+                .then(function (put) { if (put) res.down++; });
+            }
+            if (now.updatedAt > nd.updatedAt || r.path !== ghPath(now)) return ghUpload(now, r).then(function () { res.up++; });
+            return markSynced(id, { path: r.path, sha: r.sha, at: now.updatedAt });
+          });
+        });
+      });
+    });
   }
 
   // onlyId를 주면 그 발표 하나만 맞춘다
   function ghSync(onlyId) {
     var run = function () {
-      var res = { up: 0, down: 0, del: 0 };
+      var res = { up: 0, down: 0, del: 0 }, failed = null;
       return Promise.all([GH.list(), Store.all()]).then(function (v) {
         var remote = Object.create(null), locals = v[1] || [];
-        v[0].forEach(function (f) { var id = ghId(f.name); if (id) remote[id] = f; });
+        v[0].forEach(function (f) { var id = ghId(f.name); if (id) (remote[id] = remote[id] || []).push(f); });
         var steps = [];
         // 이 기기에서 지운 발표는 저장소에서도 지운다
-        GH.deleted().forEach(function (id) {
+        var deleted = GH.deleted();
+        deleted.forEach(function (id) {
           if (onlyId && id !== onlyId) return;
-          var r = remote[id]; delete remote[id];
+          var files = remote[id] || []; delete remote[id];
           steps.push(function () {
-            return (r ? GH.remove(r.path, r.sha, '발표 삭제') : Promise.resolve()).then(function () { GH.markDeleted(id, false); if (r) res.del++; });
+            return removeFiles(files, '발표 삭제').then(function () { GH.markDeleted(id, false); if (files.length) res.del++; });
           });
         });
         locals.forEach(function (d) {
           if (onlyId && d.id !== onlyId) return;
-          // 손대지 않은 예시 발표는 올리지 않는다
-          if (d.sample && d.updatedAt === d.createdAt && !d.gh && !remote[d.id]) {
-            // 저장소에 이미 발표가 있으면 이 기기의 예시는 치운다
-            if (v[0].length) steps.push(function () { return Store.remove(d.id); });
-            return;
-          }
-          var r = remote[d.id]; delete remote[d.id];
-          var changed = !d.gh || d.updatedAt > d.gh.at;
-          steps.push(function () {
-            if (!r) {
-              // 다른 기기에서 지운 발표: 여기서 고친 게 없으면 여기서도 지운다
-              if (d.gh && d.gh.sha && !changed) return Store.get(d.id).then(function (now) {
-                if (!now || now.updatedAt > d.updatedAt) return null;
-                return Store.remove(d.id).then(function () { res.del++; });
-              });
-              return ghUpload(d, null).then(function () { res.up++; });
-            }
-            if (d.gh && d.gh.sha === r.sha) {
-              return changed || d.gh.path !== ghPath(d) ? ghUpload(d, r).then(function () { res.up++; }) : null;
-            }
-            return GH.read(r.path).then(function (rd) {
-              var nd = cleanDeck(rd, true);
-              if (nd.id !== d.id) return null;
-              return Store.get(d.id).then(function (now) {
-                if (!now) return null;
-                if (nd.updatedAt > now.updatedAt) {
-                  nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
-                  return Store.update(d.id, function (cur) { return cur && nd.updatedAt > cur.updatedAt ? nd : null; })
-                    .then(function (put) { if (put) res.down++; });
-                }
-                if (now.updatedAt > nd.updatedAt || r.path !== ghPath(now)) return ghUpload(now, r).then(function () { res.up++; });
-                return markSynced(d.id, { path: r.path, sha: r.sha, at: now.updatedAt });
-              });
-            });
-          });
+          var files = remote[d.id] || []; delete remote[d.id];
+          if (deleted.indexOf(d.id) < 0) steps.push(function () { return syncOne(d.id, files, v[0].length, res); });
         });
         // 저장소에만 있는 발표는 받아 온다
         if (!onlyId) Object.keys(remote).forEach(function (id) {
-          var r = remote[id];
           steps.push(function () {
-            return GH.read(r.path).then(function (rd) {
-              if (!rd || !Array.isArray(rd.slides)) return;
-              var nd = cleanDeck(rd, true);
-              if (nd.id !== id) return;
-              nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
-              return Store.put(nd).then(function () { res.down++; });
+            return newest(remote[id], id).then(function (r) {
+              return GH.read(r.path).then(function (rd) {
+                if (!rd || !Array.isArray(rd.slides) || GH.deleted().indexOf(id) > -1) return;
+                var nd = cleanDeck(rd, true);
+                if (nd.id !== id) return;
+                nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+                return Store.put(nd).then(function () { res.down++; });
+              });
             });
           });
         });
-        // 같은 브랜치에 동시에 쓰면 충돌하므로 하나씩 차례로
-        return steps.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () { ghLast = Date.now(); localStorage.setItem('pt-gh-last', String(ghLast)); return res; });
+        // 같은 브랜치에 동시에 쓰면 충돌하므로 하나씩 차례로. 하나가 실패해도 나머지는 맞춘다
+        return steps.reduce(function (p, f) { return p.then(f).catch(function (e) { failed = failed || e; }); }, Promise.resolve()).then(function () {
+          if (failed) throw failed;
+          ghLast = Date.now(); localStorage.setItem('pt-gh-last', String(ghLast));
+          return res;
+        });
       });
     };
     ghQueue = ghQueue.catch(function () {}).then(run);
@@ -529,9 +555,13 @@
         { label: '백업 파일(.json)로 내보내기', run: function () { exportJSON([d], safeName(d.title) + '.json'); } },
         '-',
         { label: '삭제', danger: true, run: function () {
-          if (d.gh) GH.markDeleted(d.id, true);
-          Store.remove(d.id).then(load).then(function () {
-            toast('"' + d.title + '"을 지웠습니다', { label: '되돌리기', run: function () { GH.markDeleted(d.id, false); Store.put(d).then(load); } });
+          // 올리는 중이거나 목록이 옛것이면 올린 기록이 없어 보일 수 있어, 언제나 지웠다고 적어 둔다
+          GH.markDeleted(d.id, true);
+          Store.get(d.id).then(function (now) {
+            var last = now || d;   // 되돌릴 때는 마지막으로 저장된 내용으로
+            return Store.remove(d.id).then(load).then(function () {
+              toast('"' + last.title + '"을 지웠습니다', { label: '되돌리기', run: function () { GH.markDeleted(last.id, false); Store.put(last).then(load); } });
+            });
           });
         } }
       ]);

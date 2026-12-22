@@ -21,7 +21,7 @@ var Store = (function () {
 
   function req(mode, fn) {
     return open().then(function (db) {
-      if (!db) return fn(null);
+      if (!db) { var out = fn(null); return out && typeof out === 'object' && 'result' in out ? out.result : out; }
       return new Promise(function (res, rej) {
         var t = db.transaction(NAME, mode), s = t.objectStore(NAME), r = fn(s);
         t.oncomplete = function () { res(r && 'result' in r ? r.result : undefined); };

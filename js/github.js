@@ -9,6 +9,8 @@ var GH = (function () {
   function ready() { var c = cfg(); return !!(c && c.repo && c.token); }
   function folder() { return ((cfg() || {}).folder || '발표자료').replace(/^\/+|\/+$/g, ''); }
   function branch() { return (cfg() || {}).branch || 'main'; }
+  // 지금 설정이 가리키는 저장 위치. 올린 기록에 함께 적어, 위치를 바꾼 것과 다른 기기에서 지운 것을 가린다
+  function target() { return String((cfg() || {}).repo || '').toLowerCase() + '@' + branch() + ':' + folder(); }
   function enc(p) { return p.split('/').map(encodeURIComponent).join('/'); }
 
   function err(status) {
@@ -62,6 +64,10 @@ var GH = (function () {
   function list() {
     return api('/contents/' + enc(folder()) + '?ref=' + encodeURIComponent(branch()), { allow404: true })
       .then(function (r) {
+        if (r !== null) return r;
+        // 404는 폴더가 비어 있을 때도, 토큰이 저장소에 닿지 않을 때도 난다. 뒤의 경우는 오류로 알려 '비어 있음'으로 보지 않게 한다
+        return api('/branches/' + encodeURIComponent(branch())).then(function () { return []; });
+      }).then(function (r) {
         return (Array.isArray(r) ? r : []).filter(function (f) { return f.type === 'file' && /\.json$/i.test(f.name); });
       });
   }
@@ -84,5 +90,5 @@ var GH = (function () {
     localStorage.setItem(DEL, JSON.stringify(l));
   }
 
-  return { cfg: cfg, setCfg: setCfg, ready: ready, folder: folder, test: test, list: list, read: read, write: write, remove: remove, deleted: deleted, markDeleted: markDeleted };
+  return { cfg: cfg, setCfg: setCfg, ready: ready, folder: folder, target: target, test: test, list: list, read: read, write: write, remove: remove, deleted: deleted, markDeleted: markDeleted };
 })();

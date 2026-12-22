@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 22. (19)';
+  var APP_VERSION = '2026. 12. 23. (20)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -237,13 +237,28 @@
     return Store.update(id, function (now) { if (!now) return null; now.gh = gh; return now; });
   }
 
+  // 예전 판이 남긴 올린 기록에는 위치가 없다. 지금 연결된 폴더에 올린 기록이면 지금 위치로, 그 밖에는(연결을 끊었던 경우 등)
+  // '?'(모름)로 확정한다. 모름은 어느 위치와도 같지 않아 지우지 않는다. 설정을 바꾸기 전과 맞추기를 시작할 때 부른다
+  function stampTarget() {
+    var ready = GH.ready(), to = GH.target(), folder = GH.folder();
+    return Store.all().then(function (list) {
+      return (list || []).reduce(function (p, d) {
+        if (!d.gh || d.gh.to) return p;
+        var path = String(d.gh.path), here = ready && path.slice(0, path.lastIndexOf('/')) === folder;
+        return p.then(function () {
+          return Store.update(d.id, function (now) { if (!now || !now.gh || now.gh.to) return null; now.gh.to = here ? to : '?'; return now; });
+        });
+      }, Promise.resolve());
+    });
+  }
+
   function ghUpload(d, r) {
-    var path = ghPath(d), text = JSON.stringify(plainDeck(d), null, 1), at = d.updatedAt;
+    var to = GH.target(), path = ghPath(d), text = JSON.stringify(plainDeck(d), null, 1), at = d.updatedAt;
     var msg = '발표 저장: ' + d.title;
     var renamed = !!r && r.path !== path;
     // 새 이름으로 올린 기록을 먼저 남긴다. 옛 파일 지우기에 실패하면 다음 맞춤 때 정리한다
     return GH.write(path, text, renamed || !r ? null : r.sha, msg)
-      .then(function (sha) { return markSynced(d.id, { path: path, sha: sha, at: at }); })
+      .then(function (sha) { return markSynced(d.id, { path: path, sha: sha, at: at, to: to }); })
       .then(function () { return renamed ? GH.remove(r.path, r.sha, '발표 이름 바뀜: ' + d.title) : null; });
   }
   function removeFiles(files, msg) {
@@ -266,20 +281,23 @@
   }
 
   // 발표 하나 맞추기. 맞추기를 시작한 뒤에 지우거나 고쳤을 수 있으니 지금 저장된 것을 본다
-  function syncOne(id, files, anyRemote, res) {
+  function syncOne(id, files, anyRemote, res, to) {
     return Store.get(id).then(function (d) {
-      if (!d || GH.deleted().indexOf(id) > -1) return null;
+      // 맞추는 중에 저장 위치를 바꿨으면 그만둔다. 다음 맞춤이 새 위치로 다시 본다
+      if (!d || GH.deleted().indexOf(id) > -1 || GH.target() !== to) return null;
       // 손대지 않은 예시 발표는 올리지 않는다. 저장소에 이미 발표가 있으면 이 기기의 예시는 치운다
       if (d.sample && d.updatedAt === d.createdAt && !d.gh && !files.length) return anyRemote ? Store.remove(id) : null;
       return newest(files, id).then(function (r) {
         var changed = !d.gh || d.updatedAt > d.gh.at;
         if (!r) {
-          // 다른 기기에서 지운 발표: 여기서 고친 게 없으면 여기서도 지운다
-          if (d.gh && d.gh.sha && !changed) return Store.remove(id).then(function () { res.del++; });
+          // 다른 기기에서 지운 발표: 이 위치에 올렸던 것이고 여기서 고친 게 없으면 여기서도 지운다.
+          // 다른 위치에 올렸던 것(폴더·저장소를 바꾼 경우)은 지우지 않고 새 위치에 올린다
+          if (d.gh && d.gh.sha && d.gh.to === to && !changed) return Store.remove(id).then(function () { res.del++; });
           return ghUpload(d, null).then(function () { res.up++; });
         }
         if (d.gh && d.gh.sha === r.sha) {
-          return changed || d.gh.path !== ghPath(d) ? ghUpload(d, r).then(function () { res.up++; }) : null;
+          if (changed || d.gh.path !== ghPath(d)) return ghUpload(d, r).then(function () { res.up++; });
+          return d.gh.to === to ? null : markSynced(id, { path: d.gh.path, sha: d.gh.sha, at: d.gh.at, to: to });
         }
         return GH.read(r.path).then(function (rd) {
           var nd = cleanDeck(rd, true);
@@ -287,12 +305,12 @@
           return Store.get(id).then(function (now) {
             if (!now) return null;
             if (nd.updatedAt > now.updatedAt) {
-              nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+              nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt, to: to };
               return Store.update(id, function (cur) { return cur && nd.updatedAt > cur.updatedAt ? nd : null; })
                 .then(function (put) { if (put) res.down++; });
             }
             if (now.updatedAt > nd.updatedAt || r.path !== ghPath(now)) return ghUpload(now, r).then(function () { res.up++; });
-            return markSynced(id, { path: r.path, sha: r.sha, at: now.updatedAt });
+            return markSynced(id, { path: r.path, sha: r.sha, at: now.updatedAt, to: to });
           });
         });
       });
@@ -303,7 +321,11 @@
   function ghSync(onlyId) {
     var run = function () {
       var res = { up: 0, down: 0, del: 0 }, failed = null;
-      return Promise.all([GH.list(), Store.all()]).then(function (v) {
+      var to;
+      return stampTarget().then(function () {
+        to = GH.target();
+        return Promise.all([GH.list(), Store.all()]);
+      }).then(function (v) {
         var remote = Object.create(null), locals = v[1] || [];
         v[0].forEach(function (f) { var id = ghId(f.name); if (id) (remote[id] = remote[id] || []).push(f); });
         var steps = [];
@@ -313,23 +335,24 @@
           if (onlyId && id !== onlyId) return;
           var files = remote[id] || []; delete remote[id];
           steps.push(function () {
+            if (GH.target() !== to) return null;
             return removeFiles(files, '발표 삭제').then(function () { GH.markDeleted(id, false); if (files.length) res.del++; });
           });
         });
         locals.forEach(function (d) {
           if (onlyId && d.id !== onlyId) return;
           var files = remote[d.id] || []; delete remote[d.id];
-          if (deleted.indexOf(d.id) < 0) steps.push(function () { return syncOne(d.id, files, v[0].length, res); });
+          if (deleted.indexOf(d.id) < 0) steps.push(function () { return syncOne(d.id, files, v[0].length, res, to); });
         });
         // 저장소에만 있는 발표는 받아 온다
         if (!onlyId) Object.keys(remote).forEach(function (id) {
           steps.push(function () {
             return newest(remote[id], id).then(function (r) {
               return GH.read(r.path).then(function (rd) {
-                if (!rd || !Array.isArray(rd.slides) || GH.deleted().indexOf(id) > -1) return;
+                if (!rd || !Array.isArray(rd.slides) || GH.deleted().indexOf(id) > -1 || GH.target() !== to) return;
                 var nd = cleanDeck(rd, true);
                 if (nd.id !== id) return;
-                nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+                nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt, to: to };
                 return Store.put(nd).then(function () { res.down++; });
               });
             });
@@ -361,7 +384,7 @@
       var dlg = document.createElement('dialog');
       dlg.className = 'dlg wide';
       dlg.innerHTML = '<form method="dialog" id="ghf"><h2>GitHub 저장소에 발표 저장</h2>' +
-        '<p>발표를 비공개 GitHub 저장소에 올려 두고, 다른 기기에서 같은 설정을 넣으면 그대로 받아 옵니다.</p>' +
+        '<p>발표를 비공개 GitHub 저장소에 올려 두고, 다른 기기에서 같은 설정을 넣으면 그대로 받아 옵니다. 저장소나 폴더를 바꾸면 이 기기의 발표를 새 위치에 올립니다.</p>' +
         '<label class="lbl">저장소(소유자/이름)<input class="input" name="repo" required placeholder="소유자/저장소 이름" value="' + esc(c.repo || '') + '" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
         '<div class="row2"><label class="lbl">폴더<input class="input" name="folder" value="' + esc(c.folder || '발표자료') + '"></label>' +
         '<label class="lbl">브랜치(비우면 기본)<input class="input" name="branch" value="' + esc(c.branch || '') + '" autocapitalize="off" spellcheck="false"></label></div>' +
@@ -390,11 +413,17 @@
         $('#ghok', dlg).disabled = true; $('#gherr', dlg).textContent = '연결 확인 중';
         GH.test(nc).then(function (info) {
           nc.branch = info.branch;
-          GH.setCfg(nc); out = { ok: true, isPrivate: info.isPrivate }; dlg.close();
+          return stampTarget().then(function () {
+            GH.setCfg(nc); out = { ok: true, isPrivate: info.isPrivate }; dlg.close();
+          });
         }).catch(function (er) { $('#gherr', dlg).textContent = er.message; $('#ghok', dlg).disabled = false; });
       });
       var off = $('#ghoff', dlg);
-      if (off) off.onclick = function () { GH.setCfg(null); out = { off: true }; dlg.close(); };
+      if (off) off.onclick = function () {
+        off.disabled = true;
+        var done = function () { GH.setCfg(null); out = { off: true }; dlg.close(); };
+        stampTarget().then(done, done);
+      };
       dlg.addEventListener('close', function () { dlg.remove(); res(out); });
       dlg.showModal();
       f.repo.focus();

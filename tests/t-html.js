@@ -348,6 +348,7 @@ module.exports = function (t, lib) {
       var json = function (o) { return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(o) }); };
       if (req.method() === 'GET' && files[path]) return route.fulfill({ status: 200, headers: cors, body: files[path].text });
       if (req.method() === 'GET' && opts.beforeList) await opts.beforeList();
+      if (req.method() === 'DELETE' && opts.beforeDelete) await opts.beforeDelete();
       if (req.method() === 'DELETE' && opts.failDelete) { opts.failDelete = false; return route.fulfill({ status: 500, headers: cors }); }
       if (req.method() === 'GET') return json(Object.keys(files).map(function (k) { return { type: 'file', name: k.split('/').pop(), path: k, sha: files[k].sha }; }));
       var body = JSON.parse(req.postData() || '{}');
@@ -814,6 +815,59 @@ module.exports = function (t, lib) {
     await page.close();
     lib.eq(out, [true, '나']);
     lib.eq(errors, []);
+  });
+
+  /* ---------- 세 번째 검토에서 나온 것 ---------- */
+  t.test('이름 바꾸기는 저장된 최신 내용을 지킨다', async function (env) {
+    var p = env.page;
+    await importHTML(p);
+    await p.evaluate(async function () {
+      var d = (await Store.all())[0];
+      d.html.src = d.html.src.replace('첫 번째 장', '그 사이에 받은 새 내용'); d.updatedAt = Date.now() + 1000;
+      await Store.put(d);
+    });
+    await p.click('.deck-row [data-act="menu"]');
+    await p.click('text=이름 바꾸기');
+    await p.fill('dialog input[name=v]', '새 이름');
+    await p.click('dialog button[value=ok]');
+    await p.waitForTimeout(400);
+    var d = await p.evaluate(async function () { return (await Store.all())[0]; });
+    lib.eq(d.title, '새 이름');
+    lib.assert(d.html.src.indexOf('그 사이에 받은 새 내용') > -1, '새 내용이 옛 것으로 덮였음');
+  });
+
+  t.test('GitHub: 일부가 실패해도 받은 것은 목록에 보인다', async function (env) {
+    var p = env.page;
+    await clearDecks(p);
+    await gitHubTest(env, {}, async function (gh) {
+      gh.files['decks/good__abcdefgh.json'] = { text: remoteDeck('abcdefgh', '받아지는 발표', 5), sha: 'x1' };
+      gh.files['decks/bad__zzzzzzzz.json'] = { text: '{깨진 파일', sha: 'x2' };
+      await p.evaluate(function () { localStorage.setItem('pt-gh-last', String(Date.now())); });
+      await p.reload(); await syncNow(p);
+      await p.waitForSelector('.deck-row:has-text("받아지는 발표")', { timeout: 3000 });
+    });
+  });
+
+  t.test('GitHub: 지우는 중에 되돌리면 발표가 남는다', async function (env) {
+    var p = env.page, release, hold = false, waiting = false;
+    var gate = new Promise(function (r) { release = r; });
+    await importHTML(p);
+    await gitHubTest(env, { beforeDelete: function () { if (!hold) return; waiting = true; return gate; } }, async function (gh) {
+      await p.reload(); await syncNow(p);
+      await waitFor(function () { return Object.keys(gh.files).length === 1; }, '처음 올리기');
+      await deleteFirst(p);
+      hold = true;
+      await p.click('#sync');
+      await waitFor(function () { return waiting; }, '저장소에서 지우기');
+      await p.click('text=되돌리기');
+      await p.waitForTimeout(300);
+      hold = false; release();
+      await p.waitForSelector('#sync:not([disabled])');
+      await syncNow(p);
+      await syncNow(p);
+      lib.eq(await p.evaluate(async function () { return (await Store.all()).length; }), 1);
+      lib.eq(Object.keys(gh.files).length, 1);
+    });
   });
 
   t.test('HTML 발표가 아닌 파일은 알리고 넣지 않는다', async function (env) {

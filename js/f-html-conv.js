@@ -61,6 +61,7 @@ var PtHtmlConv = (function () {
   }
   function toPNG(img, w, h) {
     var k = Math.max(1, Math.min(2, 1920 / Math.max(w, h)));
+    k = Math.min(k, 4096 / Math.max(w, h));   // 지나치게 큰 그림은 줄인다(캔버스가 못 만든다)
     var c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -266,9 +267,72 @@ var PtHtmlConv = (function () {
     if (o.dash) e.dash = o.dash;
     ctx.add(e, order);
   }
-  // 바탕색과 테두리를 도형으로
+  // 쉼표로 나눈 CSS 겹(괄호 안의 쉼표는 그대로)
+  function layers(v) {
+    var out = [], depth = 0, from = 0;
+    for (var i = 0; i < v.length; i++) {
+      var c = v.charAt(i);
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === ',' && !depth) { out.push(v.slice(from, i)); from = i + 1; }
+    }
+    out.push(v.slice(from));
+    return out.map(function (s) { return s.trim(); });
+  }
+  function rgba(v) {
+    var c = color(v);
+    return c ? { r: parseInt(c.hex.slice(1, 3), 16), g: parseInt(c.hex.slice(3, 5), 16), b: parseInt(c.hex.slice(5, 7), 16), a: c.op } : { r: 0, g: 0, b: 0, a: 0 };
+  }
+  function over(top, under) {
+    if (!top) return under;
+    if (!under) return top;
+    var a = top.a + under.a * (1 - top.a);
+    if (!a) return under;
+    var mix = function (k) { return (top[k] * top.a + under[k] * under.a * (1 - top.a)) / a; };
+    return { r: mix('r'), g: mix('g'), b: mix('b'), a: a };
+  }
+  function asColor(c) {
+    if (!c || c.a < 0.01) return null;
+    return { hex: '#' + [c.r, c.g, c.b].map(function (n) { n = Math.round(n); return (n < 16 ? '0' : '') + n.toString(16); }).join(''), op: Math.round(c.a * 100) / 100 };
+  }
+  // 그라데이션은 그 색들의 평균 한 색으로
+  function average(layer) {
+    var found = layer.match(/(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-f]{3,8}\b/gi);
+    if (!found) return null;
+    var sum = { r: 0, g: 0, b: 0, a: 0 };
+    found.forEach(function (v) { var c = rgba(v); sum.r += c.r * c.a; sum.g += c.g * c.a; sum.b += c.b * c.a; sum.a += c.a; });
+    return sum.a ? { r: sum.r / sum.a, g: sum.g / sum.a, b: sum.b / sum.a, a: sum.a / found.length } : null;
+  }
+  /* 요소의 바탕. fill: 바탕색, image: 파일 안에 든 바탕 그림, shade: 그 그림 위에 덮인 색, remote: 옮기지 못하는 바깥 그림 */
+  function paint(cs) {
+    var out = { fill: null, image: '', shade: null, remote: false };
+    if ((cs.backgroundClip || cs.webkitBackgroundClip) === 'text') return out;   // 글자 모양으로만 칠하는 바탕
+    var under = color(cs.backgroundColor) ? rgba(cs.backgroundColor) : null, v = cs.backgroundImage;
+    if (v && v !== 'none') {
+      var list = layers(v), sizes = layers(cs.backgroundSize || 'auto');
+      // 뒤에 적은 것이 아래에 깔린다
+      for (var i = list.length - 1; i >= 0; i--) {
+        var l = list[i], u = /^url\("?([\s\S]*?)"?\)$/.exec(l);
+        if (u) {
+          var src = u[1].replace(/\s+/g, '');
+          if (Model.IMG_SRC.test(src)) { out.image = src; out.shade = null; }
+          else if (!/^#/.test(u[1])) out.remote = true;
+        } else if (/gradient\(/.test(l) && !/\dpx/.test(sizes[i % sizes.length])) {   // 잘게 반복하는 무늬는 칠하지 않는다
+          var c = average(l);
+          if (out.image) out.shade = over(c, out.shade); else under = over(c, under);
+        }
+      }
+    }
+    out.fill = asColor(under);
+    out.shade = asColor(out.shade);
+    return out;
+  }
+  function fitOf(cs) { var v = layers(cs.backgroundSize || '')[0]; return v === 'contain' || v === 'cover' ? v : 'fill'; }
+
+  // 바탕과 테두리를 도형·그림으로
   function boxShapes(ctx, cs, x, y, w, h, order) {
-    var bg = color(cs.backgroundColor);
+    var look = paint(cs), bg = look.fill;
+    if (look.remote) ctx.fail();
     var sides = ['Top', 'Right', 'Bottom', 'Left'].map(function (s) {
       var wd = px(cs['border' + s + 'Width']), st = cs['border' + s + 'Style'];
       return { w: st === 'none' || st === 'hidden' ? 0 : wd, c: color(cs['border' + s + 'Color']), dash: st === 'dashed' ? true : st === 'dotted' ? 'dot' : false };
@@ -278,6 +342,8 @@ var PtHtmlConv = (function () {
     if (/%$/.test(cs.borderTopLeftRadius)) radius = radius / 100 * Math.min(w, h);
     var kind = radius >= Math.min(w, h) / 2 - 0.5 && Math.abs(w - h) < 1 && radius > 0 ? 'ellipse' : radius > 0 ? 'round' : 'rect';
     if (bg || all) rectShape(ctx, x, y, w, h, bg, order, { kind: kind, r: round(radius * ctx.k), stroke: all ? sides[0].c.hex : 'none', sw: all ? round(sides[0].w * ctx.k) : 0, dash: all && sides[0].dash });
+    if (look.image && w >= 2 && h >= 2) addImage(ctx, look.image, { left: x, top: y, width: w, height: h }, fitOf(cs), '', order);
+    if (look.shade) rectShape(ctx, x, y, w, h, look.shade, order, { kind: kind, r: round(radius * ctx.k) });
     if (all) return;
     if (sides[0].w) rectShape(ctx, x, y, w, sides[0].w, sides[0].c, order);
     if (sides[1].w) rectShape(ctx, x + w - sides[1].w, y, sides[1].w, h, sides[1].c, order);
@@ -311,7 +377,8 @@ var PtHtmlConv = (function () {
     if (el.tagName === 'IMG') {
       var src = el.getAttribute('src') || '', fit = ctx.win.getComputedStyle(el).objectFit;
       fit = fit === 'contain' || fit === 'cover' ? fit : 'fill';
-      if (IMG_OK.test(src)) { addImage(ctx, src, r, fit, el.alt, order); return; }
+      var flat = IMG_OK.test(src) ? src.replace(/\s+/g, '') : '';
+      if (Model.IMG_SRC.test(flat)) { addImage(ctx, flat, r, fit, el.alt, order); return; }
       ctx.jobs.push(function () {
         return loadImg(el.src).then(function (im) { addImage(ctx, toPNG(im, im.naturalWidth || r.width, im.naturalHeight || r.height), r, fit, el.alt, order); });
       });
@@ -324,7 +391,12 @@ var PtHtmlConv = (function () {
 
   // 글만 든 단순한 표만 앱의 표로 만든다. 그림이나 여러 덩어리가 든 표는 보이는 대로 옮긴다
   function plainTable(ctx, el) {
-    if (el.querySelector('svg,img,canvas,video,table') || !el.rows.length || el.rows.length > 50) return false;
+    // 앱의 표는 30줄 12칸까지(f-table.js). 넘으면 잘리므로 보이는 대로 옮긴다
+    if (el.querySelector('svg,img,canvas,video,table') || !el.rows.length || el.rows.length > 30 || el.textContent.length > 20000) return false;
+    var wide = Array.prototype.some.call(el.rows, function (tr) {
+      return Array.prototype.reduce.call(tr.cells, function (n, td) { return n + Math.max(1, td.colSpan); }, 0) > 12;
+    });
+    if (wide) return false;
     return Array.prototype.every.call(el.rows, function (tr) {
       return Array.prototype.every.call(tr.cells, function (td) { return $$('*', td).every(function (c) { return inline(ctx, c); }); });
     });
@@ -344,7 +416,7 @@ var PtHtmlConv = (function () {
     return { lines: down ? 'grid' : across ? 'rows' : 'none', line: across ? across.c : '#888888', lw: across ? round(across.w * ctx.k) : 1 };
   }
   function table(ctx, el, order) {
-    var rows = Array.prototype.slice.call(el.rows).slice(0, 50);
+    var rows = Array.prototype.slice.call(el.rows);
     if (!rows.length) return;
     var taken = [], cells = [], cols = 0, first = null;
     rows.forEach(function (tr, r) {
@@ -406,13 +478,14 @@ var PtHtmlConv = (function () {
     });
   }
 
-  function extract(base, slide) {
+  function extract(base, slide, first) {
     var r = slide.getBoundingClientRect(), k = Math.min(1920 / (r.width || 1920), 1080 / (r.height || 1080));
     var found = [], jobs = [];
     var ctx = { doc: base.doc, win: base.win, font: base.font, css: base.css, k: k, jobs: jobs,
       x: function (v) { return round((v - r.left) * k + (1920 - r.width * k) / 2); },
       y: function (v) { return round((v - r.top) * k + (1080 - r.height * k) / 2); },
-      add: function (e, order) { found.push({ e: e, order: order, seq: found.length }); } };
+      add: function (e, order) { found.push({ e: e, order: order, seq: found.length }); },
+      fail: function () { if (first) base.failed++; } };
     walk(ctx, slide, slide);
     // 그림 굽기는 차례대로(한꺼번에 하면 메모리를 많이 쓴다)
     return jobs.reduce(function (p, job) { return p.then(job).catch(function () { base.failed++; }); }, Promise.resolve()).then(function () {
@@ -469,13 +542,22 @@ var PtHtmlConv = (function () {
     return lines.join('\n');
   }
 
+  // 장 바탕: 장에서 바깥으로 올라가며 처음 칠해진 것
   function background(win, el) {
     for (var e = el; e && e.nodeType === 1; e = e.parentElement) {
-      var c = color(win.getComputedStyle(e).backgroundColor);
-      if (c) return c.hex;
+      var look = paint(win.getComputedStyle(e));
+      if (look.fill || look.image) {
+        var c = look.fill ? rgba(look.fill.hex) : null;
+        if (c) c.a = look.fill.op;
+        return { bg: asColor(over(c, rgba('#ffffff'))).hex, image: look.image, shade: look.shade, remote: look.remote };
+      }
     }
-    return '#ffffff';
+    return { bg: '#ffffff', image: '', shade: null, remote: false };
   }
+
+  // 오래 걸려도 화면이 멈추지 않게 사이사이 숨을 돌린다
+  function breathe() { return new Promise(function (ok) { setTimeout(ok, 0); }); }
+  var MAX_TEXT = 20000, MAX_STEPS = 30;
 
   /* src: HTML 문자열. kit: PtHtml이 주는 화면 사본 만들기·장 찾기 도구. progress(지금, 모두) */
   function convert(src, font, kit, progress) {
@@ -498,22 +580,42 @@ var PtHtmlConv = (function () {
           if (progress(i + 1, slides.length) === false) throw new Error('그만두었습니다');
           var s = kit.showSlide(fdoc, slides, i);
           if (!s) return;
-          var n = kit.nSteps(s), states = [];
+          var shown = s.cloneNode(true);
+          $$('script,style,template,noscript', shown).forEach(function (x) { x.parentNode.removeChild(x); });
+          if (shown.textContent.replace(/\s+/g, ' ').length > MAX_TEXT) throw new Error((i + 1) + '장에 글이 너무 많아 바꿀 수 없습니다');
+          var n = Math.min(MAX_STEPS, kit.nSteps(s)), states = [];
           var one = function (k) {
-            kit.showStep(s, k);
-            return Promise.all($$('img', s).map(function (im) { return im.decode ? within(im.decode(), 3000).catch(function () {}) : null; }))
-              .then(function () { return extract(base, s); }).then(function (got) { states.push(got); if (k < n) return one(k + 1); });
+            return breathe().then(function () {
+              if (progress(i + 1, slides.length) === false) throw new Error('그만두었습니다');
+              kit.showStep(s, k);
+              return Promise.all($$('img', s).map(function (im) { return im.decode ? within(im.decode(), 3000).catch(function () {}) : null; }));
+            }).then(function () { return extract(base, s, k === 1); }).then(function (got) { states.push(got); if (k < n) return one(k + 1); });
           };
-          var bg = background(win, s);
+          var back = background(win, s);
+          if (back.remote) base.failed++;
           return one(1).then(function () {
-            var slide = Model.newSlide(mergeSteps(states));
-            slide.bg = bg;
+            var els = mergeSteps(states);
+            if (back.shade) {
+              var veil = Model.shapeEl('rect', 0, 0, 1920, 1080, { fill: back.shade.hex, stroke: 'none', sw: 0 });
+              veil.fill = back.shade.hex; veil.op = back.shade.op;
+              els.unshift(veil);
+            }
+            var slide = Model.newSlide(els);
+            slide.bg = back.bg;
+            slide.bgImage = back.image;
             slide.notes = noteText(kit.noteOf(s));
-            out.push(Model.cleanSlide(slide));
+            var clean = Model.cleanSlide(slide);
+            // 옮기지 못한 그림의 빈 상자는 남기지 않고 개수에 넣는다
+            clean.els = clean.els.filter(function (e) { if (e.type !== 'image' || e.src) return true; base.failed++; return false; });
+            out.push(clean);
           });
         });
       });
-      return chain.then(function () { done(); return { slides: out, failed: base.failed }; });
+      return chain.then(function () {
+        if (!out.length) throw new Error('바꿀 장을 찾지 못했습니다');
+        done();
+        return { slides: out, failed: base.failed };
+      });
     }).catch(function (e) { done(); throw e; });
   }
 

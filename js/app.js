@@ -538,7 +538,9 @@
       menu(btn, [
         { label: '이름 바꾸기', run: function () {
           ask('발표 이름 바꾸기', { input: d.title, ok: '바꾸기' }).then(function (t) {
-            if (!t) return; d.title = t; d.updatedAt = Date.now(); Store.put(d).then(draw);
+            if (!t) return;
+            // 목록을 그린 뒤 바뀌었을 수 있으니 저장된 것의 이름만 바꾼다
+            Store.update(d.id, function (now) { if (!now) return null; now.title = t; now.updatedAt = Date.now(); return now; }).then(load);
           });
         } },
         { label: '복제', run: function () {
@@ -560,7 +562,10 @@
           Store.get(d.id).then(function (now) {
             var last = now || d;   // 되돌릴 때는 마지막으로 저장된 내용으로
             return Store.remove(d.id).then(load).then(function () {
-              toast('"' + last.title + '"을 지웠습니다', { label: '되돌리기', run: function () { GH.markDeleted(last.id, false); Store.put(last).then(load); } });
+              toast('"' + last.title + '"을 지웠습니다', { label: '되돌리기', run: function () {
+                // 저장소에서 지우는 중이었을 수 있으니 올린 기록을 버려 다시 올라가게 한다
+                delete last.gh; GH.markDeleted(last.id, false); Store.put(last).then(load);
+              } });
             });
           });
         } }
@@ -632,6 +637,7 @@
         if (!$('#sync')) return;
         b.disabled = false; b.textContent = '동기화'; syncUI('GitHub 맞추기 실패');
         toast(e.message);
+        return load();   // 일부만 실패했을 수 있으니 받은 것은 보여 준다
       });
     }
     $('#sync').onclick = function () { doSync(false); };

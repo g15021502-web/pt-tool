@@ -198,4 +198,101 @@ module.exports = function (t, lib) {
     lib.assert(/(#0369a1|3, 105, 161)/.test(tb.cells[0][1].html), '칸 글자색: ' + tb.cells[0][1].html);
     lib.eq([tb.st.lines, tb.st.line, tb.st.lw], ['rows', '#64748b', 3]);
   });
+
+  /* ---------- 세 번째 검토에서 나온 것 ---------- */
+  function doc(css, body) {
+    return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>시험 자료</title><style>html,body{margin:0}*{box-sizing:border-box}' +
+      '.slide{position:relative;width:1920px;height:1080px;overflow:hidden;font-size:40px}p{margin:0}' + css + '</style></head><body>' + body + '</body></html>';
+  }
+  async function convertNo(env, html, noView) {
+    var p = env.page;
+    await p.waitForSelector('#new');
+    await p.evaluate(async function () {
+      var all = await Store.all();
+      for (var i = 0; i < all.length; i++) await Store.remove(all[i].id);
+      localStorage.setItem('pt-seeded', '1');
+    });
+    await p.reload(); await p.waitForSelector('#new');
+    await p.setInputFiles('#imp', { name: '시험.html', mimeType: 'text/html', buffer: Buffer.from(html, 'utf8') });
+    await p.click('.deck-row a.deck-title');
+    await p.waitForSelector('#hx-frame');
+    if (noView) { await p.waitForTimeout(800); return; }
+    await p.frameLocator('#hx-frame').locator('[data-pt-cur]').waitFor();
+  }
+  function count(env) { return env.page.evaluate(async function () { return (await Store.all()).length; }); }
+  function grid(rows, cols) {
+    var h = '<table style="border-collapse:collapse;font-size:20px">';
+    for (var r = 0; r < rows; r++) {
+      h += '<tr>';
+      for (var c = 0; c < cols; c++) h += '<td style="border:1px solid #000">' + r + '-' + c + '</td>';
+      h += '</tr>';
+    }
+    return h + '</table>';
+  }
+
+  t.test('앱 표보다 큰 표는 잘리지 않고 글로 옮긴다', async function (env) {
+    var d = await convert(env, doc('', '<section class="slide">' + grid(34, 3) + '</section><section class="slide">' + grid(3, 14) + '</section>'));
+    var all = function (i) { return d.slides[i].els.map(plain).join('|'); };
+    lib.assert(all(0).indexOf('33-2') > -1, '34번째 줄');
+    lib.assert(all(1).indexOf('2-13') > -1, '14번째 칸');
+  });
+
+  t.test('그라데이션 바탕은 가까운 색으로 옮겨 흰 글씨가 보인다', async function (env) {
+    var d = await convert(env, doc('.slide{background:linear-gradient(135deg,#0b1a2e,#16324f);color:#fff}' +
+      '.btn{position:absolute;left:100px;top:600px;width:500px;height:120px;background:linear-gradient(#aa0000,#cc0000);color:#fff}' +
+      '.lines{position:absolute;left:100px;top:800px;width:500px;height:100px;background-image:linear-gradient(#000 1px,transparent 1px);background-size:40px 40px}',
+      '<section class="slide"><p>흰 글</p><div class="btn">누름</div><div class="lines"></div></section>'));
+    var bg = d.slides[0].bg;
+    lib.assert(/^#[0-3][0-9a-f][0-4][0-9a-f][0-6][0-9a-f]$/.test(bg), '바탕: ' + bg);
+    var shapes = d.slides[0].els.filter(function (e) { return e.type === 'shape'; });
+    lib.assert(shapes.some(function (e) { return /^#[ab]/.test(e.fill) && near(e.y, 600); }), '단추: ' + JSON.stringify(shapes));
+    lib.assert(!shapes.some(function (e) { return near(e.y, 800); }), '반복 무늬는 칠하지 않음');
+  });
+
+  t.test('파일 안에 든 바탕 그림을 옮긴다', async function (env) {
+    var d = await convert(env, doc('.slide{background:url(' + RED + ') center/cover}.pic{position:absolute;left:100px;top:600px;width:300px;height:200px;background:url(' + RED + ') center/contain no-repeat}',
+      '<section class="slide"><p>글</p><div class="pic"></div></section>'));
+    lib.eq(d.slides[0].bgImage, RED);
+    lib.assert(d.slides[0].els.some(function (e) { return e.type === 'image' && e.src && near(e.y, 600) && e.fit === 'contain'; }), JSON.stringify(d.slides[0].els.map(function (e) { return e.type; })));
+  });
+
+  t.test('줄이 나뉜 base64 그림도 옮기고, 못 옮긴 빈 그림 상자는 남기지 않는다', async function (env) {
+    var broken = RED.slice(0, 40) + '\n' + RED.slice(40);
+    var d = await convert(env, doc('', '<section class="slide"><img src="' + broken + '" style="width:300px;height:200px"></section>'));
+    var imgs = d.slides[0].els.filter(function (e) { return e.type === 'image'; });
+    lib.eq(imgs.length, 1);
+    lib.assert(imgs[0].src.indexOf('data:image/') === 0, '그림이 비어 있음');
+  });
+
+  t.test('한 장에 글이 지나치게 많으면 알리고 만들지 않는다', async function (env) {
+    await convertNo(env, doc('', '<section class="slide"><p>' + new Array(5001).join('많은 글 ') + '</p></section>'));
+    await env.page.click('#hx-convert');
+    await env.page.click('dialog button[value=ok]');
+    await env.page.waitForSelector('.toast.show:has-text("너무 많")', { timeout: 20000 });
+    lib.eq(await count(env), 1);
+  });
+
+  t.test('바꾸는 중에 화면을 벗어나면 그만둔다', async function (env) {
+    var body = '<section class="slide" data-steps="30">';
+    for (var i = 0; i < 150; i++) body += '<p style="font-size:14px;line-height:1">' + new Array(12).join('바꾸는 중 시험 ') + '</p>';
+    await convertNo(env, doc('', body + '</section>'));
+    var p = env.page;
+    await p.click('#hx-convert');
+    await p.click('dialog button[value=ok]');
+    await p.waitForTimeout(400);
+    var t0 = Date.now();
+    await p.evaluate(function () { location.hash = '#/'; });
+    await p.waitForSelector('#new');
+    lib.assert(Date.now() - t0 < 4000, '화면이 멈춰 있음: ' + (Date.now() - t0));
+    await p.waitForTimeout(1500);
+    lib.eq(await count(env), 1);
+  });
+
+  t.test('옮길 장이 없으면 빈 발표를 만들지 않는다', async function (env) {
+    await convertNo(env, doc('', '<noscript><section class="slide"><p>글</p></section></noscript>'), true);
+    await env.page.click('#hx-convert');
+    await env.page.click('dialog button[value=ok]');
+    await env.page.waitForSelector('.toast.show:has-text("바꾸지 못했습니다")', { timeout: 20000 });
+    lib.eq(await count(env), 1);
+  });
 };

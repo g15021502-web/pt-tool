@@ -22,7 +22,7 @@ tests/            자동 시험(서비스 워커 목록에는 넣지 않는다)
 
 기능 파일 자리: `f-table`(표), `f-chart`(차트), `f-arrange`(그룹·잠금·선택 창·서식 복사), `f-shapes`(도형 추가·선 모양·색 창), `f-picture`(그림 자르기·보정),
 `f-text`(링크·찾기 바꾸기), `f-design`(색 조합·바닥글·배경), `f-slides`(숨기기·여러 슬라이드 보기·확대 축소),
-`f-show`(발표 설정·효과 추가), `f-pptx`(PPT 내보내기), `f-pptx-in`(PPT 가져오기), `f-print`(인쇄 옵션), `f-master`(공통 요소).
+`f-show`(발표 설정·효과 추가), `f-pptx`(PPT 내보내기), `f-pptx-in`(PPT 가져오기), `f-print`(인쇄 옵션), `f-master`(공통 요소), `f-html`(HTML 파일 다시 열기·고치기).
 자기 자리가 정해져 있으니 `index.html`과 `sw.js`는 고칠 필요가 없다.
 
 기능 파일은 이렇게 시작한다(다른 파일과 이름이 겹치지 않게 전체를 함수로 감싼다).

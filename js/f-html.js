@@ -1,0 +1,676 @@
+/* HTML 파일: 앱에서 내보낸 HTML 다시 열기, 바깥 HTML 발표를 모양 그대로 고치고 발표하기 */
+var PtHtml = (function () {
+  'use strict';
+
+  // 가져온 HTML은 남이 만든 것일 수 있다. 이 앱의 저장 공간에는 GitHub 토큰이 있으므로
+  // 편집 틀은 스크립트를 막고(allow-same-origin만), 발표 틀은 앱 저장 공간을 못 보게(allow-scripts만) 한다.
+  // 두 권한을 한 틀에 함께 주면 안 된다.
+  var SANDBOX_EDIT = 'allow-same-origin';
+  var SANDBOX_SHOW = 'allow-scripts allow-popups allow-popups-to-escape-sandbox';
+  var MAX = 30 * 1024 * 1024;
+  var XLINK = 'http://www.w3.org/1999/xlink';
+
+  Model.defField('deck', 'html', function (v) {
+    if (!v || typeof v !== 'object' || typeof v.src !== 'string' || !v.src || v.src.length > MAX) return undefined;
+    return { src: v.src, n: Math.round(Math.max(1, Math.min(2000, +v.n || 1))) };
+  });
+
+  function isHtml(d) { return !!(d && d.html && typeof d.html.src === 'string'); }
+  function $$(s, r) { return Array.prototype.slice.call(r.querySelectorAll(s)); }
+  function esc(s) { return Render.esc(s); }
+  function parse(src) { return new DOMParser().parseFromString(src, 'text/html'); }
+  function drop(node) { if (node.parentNode) node.parentNode.removeChild(node); }
+
+  /* ---------- 장 찾기 ---------- */
+  function outermost(list) {
+    return list.filter(function (e) { return !list.some(function (o) { return o !== e && o.contains(e); }); });
+  }
+  function findSlides(doc) {
+    var tries = ['.slide', '.slides > section', 'body > section, body > main > section, body > div > section'];
+    for (var i = 0; i < tries.length; i++) {
+      var got = outermost($$(tries[i], doc.body));
+      if (got.length) return got;
+    }
+    return [doc.body];
+  }
+  function noteOf(s) { return s.querySelector('.note, .notes, aside'); }
+  function slideName(s) {
+    var c = (s.querySelector('h1,h2,h3') || s).cloneNode(true);
+    $$('aside,.note,.notes,script,style', c).forEach(drop);
+    // 줄바꿈 앞뒤 낱말이 붙지 않게
+    $$('br', c).forEach(function (b) { b.parentNode.replaceChild(b.ownerDocument.createTextNode(' '), b); });
+    return c.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) || '(글 없음)';
+  }
+
+  /* ---------- 원본과 문자열 ---------- */
+  function docString(doc, root) {
+    return (doc.doctype ? '<!DOCTYPE ' + doc.doctype.name + '>\n' : '') + root.outerHTML;
+  }
+  // 저장하는 HTML: 편집할 때 붙인 번호를 뗀다
+  function serialize(doc) {
+    var root = doc.documentElement.cloneNode(true);
+    [root].concat($$('*', root)).forEach(function (e) { e.removeAttribute('data-pt-n'); });
+    return docString(doc, root);
+  }
+  // 화면의 요소와 원본의 요소를 잇는 번호를 붙인 원본
+  function master(src) {
+    var doc = parse(src);
+    [doc.documentElement].concat($$('*', doc.documentElement)).forEach(function (e, i) { e.setAttribute('data-pt-n', i); });
+    return doc;
+  }
+
+  /* ---------- 가져오기 ---------- */
+  function relativeRefs(doc) {
+    return $$('img[src],script[src],link[rel=stylesheet][href],source[src],video[src],audio[src],image', doc).some(function (e) {
+      var u = e.getAttribute('src') || e.getAttribute('href') || e.getAttributeNS(XLINK, 'href') || '';
+      return !!u && !/^\s*(data:|https?:|blob:|#|\/\/)/i.test(u);
+    });
+  }
+  // h: { Store, cleanDeck, newDeck, toast }
+  function importFile(file, h) {
+    if (file.size > MAX) return Promise.reject(new Error('파일이 너무 큽니다(30MB까지)'));
+    return file.text().then(function (text) {
+      if (!text.trim()) throw new Error('내용이 없는 파일입니다');
+      var doc = parse(text);
+      var data = doc.querySelector('script#pt-deck[type="application/json"]');
+      var deck;
+      if (data) {
+        var d = JSON.parse(data.textContent);
+        if (!d || !Array.isArray(d.slides)) throw new Error('발표가 들어 있지 않은 파일입니다');
+        deck = h.cleanDeck(d, false);
+        return h.Store.put(deck).then(function () { h.toast('발표를 가져왔습니다'); });
+      }
+      // 예전 방식으로 내보낸 파일은 화면을 스크립트 속 자료로 그려서, 글을 고쳐도 발표에 안 나타난다
+      if (doc.querySelector('#stage') && doc.querySelector('#print .pp .slide')) {
+        throw new Error('예전 앱에서 내보낸 HTML은 그대로 고칠 수 없습니다. 원래 발표가 있는 기기에서 다시 내보내 주세요');
+      }
+      if (!doc.body.firstElementChild) throw new Error('발표 내용이 없는 HTML입니다');
+      var title = (doc.title || file.name.replace(/\.html?$/i, '')).trim().slice(0, 120);
+      deck = h.newDeck(title, []);
+      deck.html = { src: text, n: findSlides(doc).length };
+      return h.Store.put(deck).then(function () {
+        h.toast(relativeRefs(doc) ? '가져왔습니다. 옆에 따로 있던 그림·글꼴 파일은 함께 오지 않습니다' : 'HTML 발표를 가져왔습니다');
+      });
+    });
+  }
+
+  /* ---------- 앱 발표를 내보낼 때: 다시 열 수 있게 담을 자료 ---------- */
+  // 선택 창에서 숨긴 요소는 내보낸 파일에 담지 않는다는 약속을 담는 자료에도 지킨다
+  function dropHidden(o) {
+    if (!o || typeof o !== 'object') return o;
+    for (var k in o) {
+      if (k === 'els' && Array.isArray(o[k])) o[k] = o[k].filter(function (e) { return !(e && e.off); });
+      dropHidden(o[k]);
+    }
+    return o;
+  }
+  // full: plainDeck 결과. 메모가 있으면 담을지 묻는다. 취소하면 null
+  function askNotes(full) {
+    var data = dropHidden(Model.copy(full));
+    if (!data.slides.some(function (s) { return s.notes; })) return Promise.resolve(data);
+    return new Promise(function (res) {
+      var dlg = document.createElement('dialog');
+      dlg.className = 'dlg';
+      dlg.innerHTML = '<form method="dialog"><h2>발표 메모도 파일에 담을까요?</h2>' +
+        '<p>HTML 파일에는 나중에 다시 열어 고칠 수 있는 자료가 함께 담깁니다. 파일을 남에게 줄 때는 메모를 빼는 편이 안전합니다.</p>' +
+        '<div class="dlg-act"><button class="btn ghost" value="cancel">취소</button>' +
+        '<button class="btn ghost" value="with">메모 담아 저장</button>' +
+        '<button class="btn primary" value="without">메모 빼고 저장</button></div></form>';
+      document.body.appendChild(dlg);
+      dlg.addEventListener('close', function () {
+        var v = dlg.returnValue;
+        dlg.remove();
+        if (v === 'with') return res(data);
+        if (v !== 'without') return res(null);
+        var c = Model.copy(data);
+        c.slides.forEach(function (s) { s.notes = ''; });
+        res(c);
+      });
+      dlg.showModal();
+    });
+  }
+
+  /* ---------- 발표 ---------- */
+  // h: { app, loadFontCSS, setTeardown }
+  function openPresent(deck, q, h) {
+    var backTo = q.back === 'edit' ? '#/edit/' + deck.id + (q.i ? '?i=' + (+q.i || 0) : '') : '#/';
+    h.app.innerHTML = '<div id="hx-show" class="hx-show"><iframe sandbox="' + SANDBOX_SHOW + '" allow="fullscreen; autoplay" title="' + esc(deck.title) + ' 발표"></iframe>' +
+      '<button type="button" class="btn dark hx-exit" id="hx-exit">발표 끝내기</button></div>';
+    document.title = deck.title + ' 발표';
+    var frame = h.app.querySelector('iframe'), gone = false;
+    function exit() {
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      location.hash = backTo;
+    }
+    function onMsg(e) { if (e.source === frame.contentWindow && e.data === 'pt-exit') exit(); }
+    function onKey(e) { if (e.key === 'Escape') exit(); }
+    window.addEventListener('message', onMsg);
+    document.addEventListener('keydown', onKey);
+    h.setTeardown(function () {
+      gone = true;
+      window.removeEventListener('message', onMsg);
+      document.removeEventListener('keydown', onKey);
+    });
+    h.app.querySelector('#hx-exit').onclick = exit;
+    var show = function (font) {
+      if (gone) return;
+      frame.onload = function () { frame.focus(); };
+      // 틀 안에서 누른 키는 밖에서 알 수 없어, 끝내기 키만 알려 주는 작은 스크립트를 덧붙인다
+      frame.srcdoc = deck.html.src + '<style>' + font + '</style>' +
+        '<script>addEventListener("keydown",function(e){if(e.key==="Escape")parent.postMessage("pt-exit","*")},true)<\/script>';
+    };
+    h.loadFontCSS().then(show, function () { show(''); });
+  }
+
+  /* ---------- 편집 ---------- */
+  var EDIT_CSS =
+    '[data-pt-slide]:not([data-pt-cur]){display:none!important}' +
+    '[data-pt-cur]{visibility:visible!important;opacity:1!important}' +
+    '*,*::before,*::after{transition:none!important;animation-duration:0s!important;animation-delay:0s!important}' +
+    '[contenteditable]{outline:3px solid #c2410c!important;outline-offset:4px;cursor:text;user-select:text!important;-webkit-user-select:text!important}' +
+    '[data-pt-picked]{outline:4px dashed #c2410c!important;outline-offset:4px}' +
+    '[data-pt-note]{display:block!important;visibility:visible!important;position:fixed!important;left:0;right:0;bottom:0;top:auto;width:auto;max-height:45%;overflow:auto;' +
+    'z-index:2147483647;background:#0b1220!important;color:#f8fafc!important;padding:24px 40px!important;font-size:28px!important;line-height:1.6!important}' +
+    '[data-pt-note] ul{list-style:disc;padding-left:1.2em}';
+
+  // 화면에 올릴 사본: 스크립트와 스스로 움직이는 것들을 뺀다(원본은 그대로)
+  function editCopy(doc, font) {
+    var root = doc.documentElement.cloneNode(true);
+    $$('script,noscript,base,iframe,frame,object,embed,meta[http-equiv],link:not([rel=stylesheet])', root).forEach(drop);
+    $$('*', root).forEach(function (e) {
+      Array.prototype.slice.call(e.attributes).forEach(function (a) {
+        if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttribute(a.name);
+      });
+    });
+    var st = doc.createElement('style');
+    st.textContent = font + EDIT_CSS;
+    (root.querySelector('head') || root).appendChild(st);
+    return docString(doc, root);
+  }
+
+  function nSteps(s) {
+    var n = parseInt(s.getAttribute('data-steps') || '1', 10) || 1;
+    $$('[data-show],[data-from]', s).forEach(function (e) {
+      String(e.getAttribute('data-show') || e.getAttribute('data-from')).split(/\s+/).forEach(function (v) { if (+v > n) n = +v; });
+    });
+    return Math.min(50, Math.max(1, n));
+  }
+  // 발표 스크립트가 하는 것과 같은 방식으로 그 단계의 모습을 만든다
+  function showStep(s, k) {
+    $$('[data-show]', s).forEach(function (e) { e.classList.toggle('is-on', (' ' + e.getAttribute('data-show') + ' ').indexOf(' ' + k + ' ') > -1); });
+    $$('[data-from]', s).forEach(function (e) { e.classList.toggle('is-on', k >= parseInt(e.getAttribute('data-from'), 10)); });
+    $$('.step[data-step]', s).forEach(function (e) {
+      if (+e.getAttribute('data-step') === k) e.setAttribute('aria-current', 'step'); else e.removeAttribute('aria-current');
+    });
+  }
+
+  function hasText(el) {
+    return Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); });
+  }
+
+  // 요소 안의 그림(<image>)을 <use>가 가리키는 정의까지 따라가며 모은다
+  function imagesIn(doc, node, seen, out) {
+    var tag = node.tagName.toLowerCase();
+    if (tag === 'image') { if (out.indexOf(node) < 0) out.push(node); return out; }
+    if (tag === 'use') {
+      var ref = String(node.getAttribute('href') || node.getAttributeNS(XLINK, 'href') || '');
+      var target = ref.charAt(0) === '#' ? doc.getElementById(ref.slice(1)) : null;
+      if (target && seen.indexOf(target) < 0) { seen.push(target); imagesIn(doc, target, seen, out); }
+      return out;
+    }
+    for (var i = 0; i < node.children.length; i++) imagesIn(doc, node.children[i], seen, out);
+    return out;
+  }
+  function picSrc(e) { return e.getAttribute('src') || e.getAttribute('href') || e.getAttributeNS(XLINK, 'href') || ''; }
+
+  // h: { app, toast, ask, Store, download, safeName, loadImage, loadFontCSS, goPresent, setTeardown, back }
+  function openEditor(deck, q, h) {
+    var doc = master(deck.html.src), slides = findSlides(doc);
+    var cur = Math.max(0, Math.min(slides.length - 1, +q.i || 0)), step = 1;
+    var undoStack = [], redoStack = [], frame = null, fdoc = null, font = '', gone = false;
+    var editing = null, before = null, pics = null, picTarget = null, notesOn = false, saveT = null, dirty = false;
+
+    h.app.innerHTML =
+      '<div class="hx">' +
+      '<header class="bar hx-bar"><a class="btn ghost icon" href="#/" aria-label="목록으로">' + h.back() + '</a>' +
+      '<h1 class="hx-title">' + esc(deck.title) + '</h1><span class="hx-tag">HTML 발표</span><div class="grow"></div>' +
+      '<button type="button" class="btn ghost" id="hx-undo">실행 취소</button>' +
+      '<button type="button" class="btn ghost" id="hx-redo">다시 실행</button>' +
+      '<button type="button" class="btn ghost" id="hx-save">HTML 파일로 저장</button>' +
+      '<button type="button" class="btn accent" id="hx-present">발표</button></header>' +
+      '<div class="hx-body">' +
+      '<nav class="hx-nav" aria-label="장 목록"><div class="hx-tools">' +
+      '<button type="button" class="btn ghost small" id="hx-up">위로</button>' +
+      '<button type="button" class="btn ghost small" id="hx-down">아래로</button>' +
+      '<button type="button" class="btn danger-ghost small" id="hx-del">지우기</button></div>' +
+      '<ol class="hx-list" id="hx-list"></ol></nav>' +
+      '<main class="hx-main"><div class="hx-stage" id="hx-stage"></div>' +
+      '<div class="hx-under"><div id="hx-steps" class="hx-steps" role="group" aria-label="단계"></div><div class="grow"></div>' +
+      '<button type="button" class="btn ghost small" id="hx-notes" aria-pressed="false">발표 메모 고치기</button></div></main>' +
+      '<aside class="hx-side" id="hx-side" aria-label="고치기"></aside>' +
+      '</div><input type="file" id="hx-pic-file" accept="image/*" hidden></div>';
+    document.title = deck.title + ' 편집';
+
+    function $(s) { return h.app.querySelector(s); }
+    var stage = $('#hx-stage');
+
+    function byN(n) { return /^\d+$/.test(n) ? doc.querySelector('[data-pt-n="' + n + '"]') : null; }
+    function snapshot() { return docString(doc, doc.documentElement); }
+
+    /* ----- 저장 ----- */
+    function save() {
+      clearTimeout(saveT);
+      if (!dirty) return;
+      dirty = false;
+      deck.html = { src: serialize(doc), n: slides.length };
+      deck.updatedAt = Date.now();
+      h.Store.put(deck).catch(function (e) { h.toast('저장하지 못했습니다: ' + (e && e.message || '저장 공간 확인')); });
+    }
+    function changed() { dirty = true; clearTimeout(saveT); saveT = setTimeout(save, 500); buttons(); }
+    function push(snap) {
+      undoStack.push(snap || snapshot());
+      if (undoStack.length > 30) undoStack.shift();
+      redoStack.length = 0;
+    }
+    function restore(from, to) {
+      if (!from.length) return;
+      endEdit();
+      to.push(snapshot());
+      doc = parse(from.pop());
+      slides = findSlides(doc);
+      cur = Math.min(cur, slides.length - 1);
+      changed(); drawList(); load();
+    }
+    function undo() { restore(undoStack, redoStack); }
+    function redo() { restore(redoStack, undoStack); }
+    function buttons() {
+      $('#hx-undo').disabled = !undoStack.length;
+      $('#hx-redo').disabled = !redoStack.length;
+      $('#hx-up').disabled = cur <= 0;
+      $('#hx-down').disabled = cur >= slides.length - 1;
+      $('#hx-del').disabled = slides.length < 2;
+    }
+
+    /* ----- 장 목록 ----- */
+    function drawList() {
+      $('#hx-list').innerHTML = slides.map(function (s, i) {
+        return '<li><button type="button" data-i="' + i + '"' + (i === cur ? ' aria-current="true"' : '') + '><span>' + (i + 1) + '</span><span>' + esc(slideName(s)) + '</span></button></li>';
+      }).join('');
+    }
+    function renameCurrent() {
+      var b = $('#hx-list button[data-i="' + cur + '"] span:last-child');
+      if (b) b.textContent = slideName(slides[cur]);
+    }
+    function select(i) {
+      endEdit(); clearPick();
+      cur = Math.max(0, Math.min(slides.length - 1, i)); step = 1;
+      $$('#hx-list button', h.app).forEach(function (b) {
+        if (+b.getAttribute('data-i') === cur) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+        else b.removeAttribute('aria-current');
+      });
+      apply(); buttons();
+    }
+
+    /* ----- 편집 틀 ----- */
+    function fit() {
+      if (!frame) return;
+      var w = stage.clientWidth, ht = stage.clientHeight, k = Math.min(w / 1920, ht / 1080) || 0.3;
+      frame.style.transform = 'translate(' + Math.max(0, (w - 1920 * k) / 2) + 'px,' + Math.max(0, (ht - 1080 * k) / 2) + 'px) scale(' + k + ')';
+    }
+    // 틀을 통째로 새로 만든다. 옛 화면이 잠깐 남아 그것을 고치는 일이 없게
+    function load() {
+      editing = null; pics = null; fdoc = null;
+      stage.innerHTML = '';
+      var f = document.createElement('iframe');
+      f.id = 'hx-frame'; f.title = '고치는 화면';
+      f.setAttribute('sandbox', SANDBOX_EDIT);
+      f.onload = function () {
+        if (f !== frame || gone) return;
+        fdoc = f.contentDocument;
+        fdoc.addEventListener('mousedown', onDown, true);
+        fdoc.addEventListener('click', onClick, true);
+        fdoc.addEventListener('input', onInput, true);
+        fdoc.addEventListener('keydown', onFrameKey, true);
+        fdoc.addEventListener('submit', function (e) { e.preventDefault(); }, true);
+        apply();
+      };
+      frame = f;
+      f.srcdoc = editCopy(doc, font);
+      stage.appendChild(f);
+      fit(); side(); buttons();
+    }
+    function frameSlide() { return fdoc ? fdoc.querySelector('[data-pt-n="' + slides[cur].getAttribute('data-pt-n') + '"]') : null; }
+    // 고른 장만 보이게 한다. 발표 스크립트가 붙이던 표시(on 등)를 대신 붙인다(저장에는 안 들어감)
+    function apply() {
+      var s = frameSlide();
+      if (!s) return;
+      slides.forEach(function (m) {
+        var e = fdoc.querySelector('[data-pt-n="' + m.getAttribute('data-pt-n') + '"]');
+        if (!e || e === fdoc.body) return;
+        e.setAttribute('data-pt-slide', '');
+        e.removeAttribute('data-pt-cur');
+      });
+      if (s !== fdoc.body) {
+        s.setAttribute('data-pt-cur', '');
+        s.classList.add('on', 'active', 'present', 'current');
+        s.removeAttribute('hidden');
+        s.removeAttribute('aria-hidden');
+        if (fdoc.defaultView.getComputedStyle(s).display === 'none') s.style.display = 'block';
+      }
+      step = Math.min(step, nSteps(s));
+      showStep(s, step);
+      drawSteps(s);
+      applyNotes();
+      side();
+    }
+    function drawSteps(s) {
+      var n = nSteps(s), out = '';
+      if (n > 1) for (var k = 1; k <= n; k++) out += '<button type="button" class="btn ghost small" data-k="' + k + '" aria-pressed="' + (k === step) + '">' + k + '단계</button>';
+      $('#hx-steps').innerHTML = out;
+    }
+    function applyNotes() {
+      if (!fdoc) return;
+      $$('[data-pt-note]', fdoc).forEach(function (e) { e.removeAttribute('data-pt-note'); });
+      var s = frameSlide(), n = s && noteOf(s);
+      $('#hx-notes').disabled = !n;
+      $('#hx-notes').setAttribute('aria-pressed', String(notesOn && !!n));
+      if (notesOn && n) n.setAttribute('data-pt-note', '');
+    }
+
+    /* ----- 글 고치기 ----- */
+    function textTarget(t) {
+      var s = frameSlide(), el = t;
+      while (el && el !== s && !hasText(el)) el = el.parentElement;
+      if (!el || !hasText(el) || !s.contains(el)) return null;
+      // 굵게·색 같은 조각을 눌러도 문장 전체를 고치게
+      while (el !== s && el.parentElement !== s && fdoc.defaultView.getComputedStyle(el).display === 'inline' && hasText(el.parentElement)) el = el.parentElement;
+      var m = byN(el.getAttribute('data-pt-n'));
+      if (!m || m.querySelector('script,noscript,iframe,object,embed')) return null;
+      return el;
+    }
+    function beginEdit(el) {
+      endEdit(); clearPick();
+      var host = el;
+      // 단추 안에서는 글을 바로 못 고쳐서 잠깐 감싼다
+      if (el.tagName === 'BUTTON') {
+        host = fdoc.createElement('span');
+        host.setAttribute('data-pt-wrap', '');
+        while (el.firstChild) host.appendChild(el.firstChild);
+        el.appendChild(host);
+      }
+      host.setAttribute('contenteditable', 'plaintext-only');
+      host.setAttribute('spellcheck', 'false');
+      editing = host;
+      before = snapshot();
+      side();
+      return host;
+    }
+    function endEdit() {
+      if (!editing) return;
+      var el = editing;
+      editing = null; before = null;
+      el.removeAttribute('contenteditable');
+      el.removeAttribute('spellcheck');
+      if (el.hasAttribute('data-pt-wrap') && el.parentNode) {
+        var p = el.parentNode;
+        while (el.firstChild) p.insertBefore(el.firstChild, el);
+        p.removeChild(el);
+      }
+      side();
+    }
+    // 글만 원본에 옮긴다. 속성은 원본 것을 그대로 둔다(화면 사본에서 뺀 것들이 사라지지 않게)
+    function writeBack(el) {
+      var target = el.hasAttribute('data-pt-wrap') ? el.parentElement : el;
+      var m = byN(target.getAttribute('data-pt-n'));
+      if (!m) return;
+      var old = {};
+      $$('*', m).forEach(function (e) { old[e.getAttribute('data-pt-n')] = e; });
+      m.innerHTML = el.innerHTML;
+      $$('*', m).forEach(function (e) {
+        var o = old[e.getAttribute('data-pt-n')];
+        if (!o || o.tagName !== e.tagName) return;
+        Array.prototype.slice.call(e.attributes).forEach(function (a) { e.removeAttributeNode(a); });
+        Array.prototype.forEach.call(o.attributes, function (a) { e.setAttributeNodeNS(a.cloneNode()); });
+      });
+    }
+    function onInput(e) {
+      if (!editing || !editing.contains(e.target)) return;
+      if (before) { push(before); before = null; }
+      writeBack(editing);
+      renameCurrent();
+      changed();
+    }
+    function svgText(t) {
+      var m = byN(t.getAttribute('data-pt-n'));
+      if (!m) return;
+      h.ask('그림 속 글 고치기', { input: m.textContent.trim(), ok: '바꾸기', max: 300 }).then(function (v) {
+        if (v === null || gone) return;
+        push();
+        m.textContent = v;
+        changed(); renameCurrent(); load();
+      });
+    }
+
+    /* ----- 그림 ----- */
+    function clearPick() {
+      pics = null;
+      if (fdoc) $$('[data-pt-picked]', fdoc).forEach(function (e) { e.removeAttribute('data-pt-picked'); });
+    }
+    function pickPicture(t) {
+      var svg = t.closest('svg'), box = null;
+      while (svg) { box = svg; svg = svg.parentElement && svg.parentElement.closest('svg'); }
+      if (!box && t.tagName !== 'IMG') return false;
+      var el = box || t, m = byN(el.getAttribute('data-pt-n'));
+      if (!m) return false;
+      endEdit(); clearPick();
+      el.setAttribute('data-pt-picked', '');
+      var from = m;
+      var used = box && t.closest('use');
+      if (used && byN(used.getAttribute('data-pt-n'))) from = byN(used.getAttribute('data-pt-n'));
+      var list = box ? imagesIn(doc, from, [], []) : [m];
+      if (box && !list.length) list = imagesIn(doc, m, [], []);
+      pics = { whole: m, list: list };
+      picTarget = list[0] || m;
+      side();
+      return true;
+    }
+    function sharedCount(img) {
+      return slides.filter(function (s) { return s.contains(img) || imagesIn(doc, s, [], []).indexOf(img) > -1; }).length;
+    }
+    function setPicture(url) {
+      var m = picTarget;
+      if (!m || !doc.contains(m)) return;
+      push();
+      var tag = m.tagName.toLowerCase();
+      if (tag === 'img') { m.setAttribute('src', url); m.removeAttribute('srcset'); }
+      else if (tag === 'image') { m.removeAttributeNS(XLINK, 'href'); m.setAttribute('href', url); }
+      else {
+        // 그려 놓은 그림(svg) 전체를 사진 한 장으로 바꾼다
+        var im = doc.createElement('img');
+        im.setAttribute('src', url);
+        im.setAttribute('alt', m.getAttribute('aria-label') || '');
+        if (m.getAttribute('class')) im.setAttribute('class', m.getAttribute('class'));
+        var w = m.getAttribute('width'), ht = m.getAttribute('height');
+        if (w) im.setAttribute('width', w);
+        if (ht) im.setAttribute('height', ht);
+        im.setAttribute('style', (m.getAttribute('style') ? m.getAttribute('style') + ';' : '') + (w || ht ? '' : 'width:100%;height:100%;') + 'object-fit:contain;max-width:100%');
+        im.setAttribute('data-pt-n', m.getAttribute('data-pt-n'));
+        m.parentNode.replaceChild(im, m);
+      }
+      pics = null;
+      changed(); load();
+      h.toast('그림을 바꿨습니다');
+    }
+
+    /* ----- 서식 칸 ----- */
+    function side() {
+      var box = $('#hx-side');
+      if (!pics) {
+        box.innerHTML = '<h2>고치기</h2><p>' + (editing ? '글을 고치는 중입니다. 다른 곳을 누르면 끝납니다. 줄을 바꾸려면 Enter를 누릅니다.' :
+          '화면에서 글을 누르면 그 자리에서 고칩니다. 그림을 누르면 바꿀 수 있습니다.') + '</p>' +
+          '<p class="hx-help">고친 내용은 저절로 저장됩니다. 위치와 크기는 원본 모양 그대로 둡니다.</p>';
+        return;
+      }
+      var whole = pics.whole, isImg = whole.tagName.toLowerCase() === 'img';
+      var rows = pics.list.map(function (p, i) {
+        var src = picSrc(p), n = sharedCount(p);
+        return '<li>' + (/^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(src) ? '<img src="' + esc(src) + '" alt="">' : '') +
+          (n > 1 ? '<span>' + n + '장에 함께 쓰는 그림입니다. 바꾸면 모두 바뀝니다.</span>' : '<span>이 장의 그림입니다.</span>') +
+          '<button type="button" class="btn ghost small" data-pic="' + i + '">이 그림 바꾸기</button></li>';
+      }).join('');
+      box.innerHTML = '<h2>그림</h2>' + (rows ? '<ul class="hx-pics">' + rows + '</ul>' : '<p>직접 그린 그림입니다. 사진이나 그림 파일로 통째로 바꿀 수 있습니다.</p>') +
+        (isImg ? '' : '<button type="button" class="btn ghost small" data-pic="whole">그려 놓은 그림 전체를 파일로 바꾸기</button>');
+    }
+
+    /* ----- 틀 안 누르기·키 ----- */
+    function onDown(e) {
+      var t = e.target;
+      if (!t.closest || (editing && editing.contains(t))) return;
+      endEdit();
+      if (t.closest('svg') || t.tagName === 'IMG') return;
+      var el = textTarget(t);
+      // 누르는 순간 고칠 수 있게 해야 커서가 누른 자리에 선다
+      if (el) beginEdit(el);
+    }
+    function onClick(e) {
+      var t = e.target;
+      if (!t.closest) return;
+      e.preventDefault();
+      if (editing && editing.contains(t)) return;
+      var stepBtn = t.closest('.step[data-step]');
+      if (editing) {
+        editing.focus();
+        var sel = fdoc.getSelection();
+        if (!sel.rangeCount || !editing.contains(sel.anchorNode)) {
+          var r = fdoc.caretRangeFromPoint ? fdoc.caretRangeFromPoint(e.clientX, e.clientY) : null;
+          if (!r || !editing.contains(r.startContainer)) { r = fdoc.createRange(); r.selectNodeContents(editing); r.collapse(false); }
+          sel.removeAllRanges(); sel.addRange(r);
+        }
+        if (stepBtn) setStep(+stepBtn.getAttribute('data-step'));
+        return;
+      }
+      if (t.closest('text')) { svgText(t); return; }
+      if (!pickPicture(t)) { clearPick(); side(); }
+    }
+    function onFrameKey(e) {
+      var key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 's') { e.preventDefault(); exportNow(); return; }
+      if (editing) { if (e.key === 'Escape') { editing.blur(); endEdit(); } return; }
+      shortcuts(e);
+    }
+    function shortcuts(e) {
+      var key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if ((e.ctrlKey || e.metaKey) && key === 'y') { e.preventDefault(); redo(); }
+      else if (e.key === 'PageDown') { e.preventDefault(); select(cur + 1); }
+      else if (e.key === 'PageUp') { e.preventDefault(); select(cur - 1); }
+    }
+    function setStep(k) {
+      var s = frameSlide();
+      if (!s) return;
+      step = k; showStep(s, k); drawSteps(s);
+    }
+    function exportNow() {
+      endEdit(); save();
+      h.download(h.safeName(deck.title) + '.html', serialize(doc), 'text/html');
+    }
+
+    /* ----- 화면 단추 ----- */
+    function move(d) {
+      var j = cur + d;
+      if (j < 0 || j >= slides.length) return;
+      endEdit(); push();
+      var a = slides[cur], b = slides[j];
+      b.parentNode.insertBefore(a, d < 0 ? b : b.nextSibling);
+      slides = findSlides(doc); cur = j;
+      changed(); drawList(); load();
+    }
+    // 지우는 장에 정의된 그림 조각을 다른 장이 쓰면 남겨 둔다
+    function keepDefs(slide) {
+      var holder = null, moved = true;
+      while (moved) {
+        moved = false;
+        var root = doc.documentElement.cloneNode(true);
+        var gone2 = root.querySelector('[data-pt-n="' + slide.getAttribute('data-pt-n') + '"]');
+        if (gone2) drop(gone2);
+        var rest = root.outerHTML;
+        $$('[id]', slide).forEach(function (e) {
+          if (e.namespaceURI !== 'http://www.w3.org/2000/svg' || !slide.contains(e)) return;
+          var id = e.getAttribute('id');
+          var used = [')', '&quot;)', '\')'].some(function (end) { return rest.indexOf('#' + id + end) > -1; }) || rest.indexOf('href="#' + id + '"') > -1;
+          if (!used) return;
+          if (!holder) {
+            holder = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            holder.setAttribute('width', '0'); holder.setAttribute('height', '0');
+            holder.setAttribute('style', 'position:absolute'); holder.setAttribute('aria-hidden', 'true');
+            holder.appendChild(doc.createElementNS('http://www.w3.org/2000/svg', 'defs'));
+            holder.setAttribute('data-pt-n', 'k' + Date.now());
+            slide.parentNode.insertBefore(holder, slide);
+          }
+          holder.firstChild.appendChild(e);
+          moved = true;
+        });
+      }
+    }
+    function remove() {
+      if (slides.length < 2) return;
+      endEdit();
+      h.ask((cur + 1) + '장을 지울까요?', { text: '「실행 취소」로 되돌릴 수 있습니다.', ok: '지우기', danger: true }).then(function (ok) {
+        if (ok === null || gone) return;
+        push();
+        var s = slides[cur];
+        keepDefs(s);
+        drop(s);
+        slides = findSlides(doc); cur = Math.min(cur, slides.length - 1); step = 1;
+        changed(); drawList(); load();
+      });
+    }
+
+    $('#hx-list').onclick = function (e) { var b = e.target.closest('button[data-i]'); if (b) select(+b.getAttribute('data-i')); };
+    $('#hx-up').onclick = function () { move(-1); };
+    $('#hx-down').onclick = function () { move(1); };
+    $('#hx-del').onclick = remove;
+    $('#hx-undo').onclick = undo;
+    $('#hx-redo').onclick = redo;
+    $('#hx-save').onclick = exportNow;
+    $('#hx-present').onclick = function () { endEdit(); save(); h.goPresent(deck.id, cur, 'edit'); };
+    $('#hx-steps').onclick = function (e) { var b = e.target.closest('button[data-k]'); if (b) { endEdit(); setStep(+b.getAttribute('data-k')); } };
+    $('#hx-notes').onclick = function () { endEdit(); notesOn = !notesOn; applyNotes(); };
+    $('#hx-side').onclick = function (e) {
+      var b = e.target.closest('button[data-pic]');
+      if (!b || !pics) return;
+      var k = b.getAttribute('data-pic');
+      picTarget = k === 'whole' ? pics.whole : pics.list[+k];
+      $('#hx-pic-file').click();
+    };
+    $('#hx-pic-file').onchange = function () {
+      var f = this.files[0]; this.value = '';
+      if (!f) return;
+      h.loadImage(f).then(function (url) { if (!gone) setPicture(url); }).catch(function (x) { h.toast(x.message); });
+    };
+
+    function onKey(e) {
+      if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); exportNow(); return; }
+      shortcuts(e);
+    }
+    function onHide() { if (document.visibilityState === 'hidden') save(); }
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', save);
+    window.addEventListener('resize', fit);
+    h.setTeardown(function () {
+      endEdit(); save(); gone = true;
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', save);
+      window.removeEventListener('resize', fit);
+    });
+
+    drawList(); buttons(); side();
+    var start = function (css) { if (gone) return; font = css; load(); select(cur); };
+    h.loadFontCSS().then(start, function () { start(''); });
+  }
+
+  return { isHtml: isHtml, importFile: importFile, askNotes: askNotes, openEditor: openEditor, openPresent: openPresent, findSlides: findSlides };
+})();

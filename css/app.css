@@ -772,3 +772,44 @@ dialog.pin-report, dialog.pin-err, dialog.pin-dlg { max-width: min(520px, 92vw);
 /* ---------- 고치기: 잠시 막힌 단추 ---------- */
 .tb[aria-disabled=true] { opacity: .35; cursor: default; }
 .btn[aria-disabled=true] { opacity: .45; cursor: default; }
+
+/* ---------- HTML 발표 (f-html) ---------- */
+.deck-thumb.hx-thumb { display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; font-weight: 700; text-decoration: none; }
+.hx { position: fixed; inset: 0; display: flex; flex-direction: column; }
+.hx-title { margin: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hx-tag { flex: none; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; white-space: nowrap; }
+.hx-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 280px; grid-template-rows: minmax(0, 1fr); }
+.hx-nav { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--line); }
+.hx-tools { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.hx-tools .btn { flex: 1; min-height: 44px; padding: 0 6px; }
+.hx-list { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+.hx-list button { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 6px; width: 100%; min-height: 44px; align-items: center; text-align: left;
+  border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; line-height: 1.4; padding: 6px; cursor: pointer; }
+.hx-list button[aria-current=true] { background: #e8eef7; font-weight: 700; }
+.hx-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px; }
+.hx-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.hx-stage iframe { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; background: #fff; }
+.hx-under { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.hx-under .btn { min-height: 44px; }
+.hx-under .btn[aria-pressed=true] { background: #e8eef7; }
+.hx-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.hx-side { overflow: auto; padding: 16px; background: var(--surface); border-left: 1px solid var(--line); }
+.hx-side h2 { margin: 0 0 8px; font-size: 16px; }
+.hx-side p { margin: 0 0 12px; line-height: 1.6; }
+.hx-help { color: var(--muted); font-size: 14px; }
+.hx-pics { list-style: none; margin: 0 0 12px; padding: 0; }
+.hx-pics li { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+.hx-pics img { max-width: 100%; max-height: 140px; object-fit: contain; align-self: flex-start; background: #eef1f4; }
+.hx-side .btn { min-height: 44px; }
+.hx-show { position: fixed; inset: 0; background: #000; }
+.hx-show iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.hx-exit { position: absolute; right: 12px; top: 12px; background: rgba(0, 0, 0, .6); opacity: .35; }
+.hx-exit:hover, .hx-exit:focus-visible { opacity: 1; }
+@media (max-width: 860px) {
+  .hx-bar { flex-wrap: wrap; height: auto; }
+  .hx-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 1fr) minmax(0, 30vh); }
+  .hx-nav { border-right: 0; border-bottom: 1px solid var(--line); }
+  .hx-list { display: flex; gap: 6px; }
+  .hx-list li { flex: 0 0 150px; }
+  .hx-side { border-left: 0; border-top: 1px solid var(--line); }
+}

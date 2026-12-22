@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   Render.injectCSS();
-  var APP_VERSION = '2026. 12. 21. (17)';
+  var APP_VERSION = '2026. 12. 22. (18)';
 
   var app = document.getElementById('app');
   var esc = Render.esc;
@@ -74,6 +74,7 @@
   // 작은 펼침 메뉴
   function menu(anchor, items) {
     closeMenu();
+    items = items.filter(Boolean);
     var m = document.createElement('div');
     m.className = 'menu'; m.setAttribute('role', 'menu');
     m.innerHTML = items.map(function (it, i) {
@@ -139,13 +140,19 @@
   }
 
   function exportHTML(deck) {
-    return loadFontCSS().then(function (f) { buildHTML(deck, f); }, function () {
-      buildHTML(deck, '');
-      toast('글꼴을 읽지 못해 글꼴 없이 내보냈습니다. 다른 컴퓨터에서는 맑은 고딕으로 보일 수 있습니다');
+    // 가져온 HTML 발표는 그 파일 그대로가 결과물이다(f-html.js)
+    if (PtHtml.isHtml(deck)) return download(safeName(deck.title) + '.html', deck.html.src, 'text/html');
+    return PtHtml.askNotes(plainDeck(deck)).then(function (data) {
+      if (!data) return;
+      return loadFontCSS().then(function (f) { buildHTML(deck, f, data); }, function () {
+        buildHTML(deck, '', data);
+        toast('글꼴을 읽지 못해 글꼴 없이 내보냈습니다. 다른 컴퓨터에서는 맑은 고딕으로 보일 수 있습니다');
+      });
     });
   }
 
-  function buildHTML(deck, font) {
+  // saved: 파일 안에 함께 담는 발표 자료(다시 가져와 고칠 수 있게)
+  function buildHTML(deck, font, saved) {
     var pages = deck.slides.map(function (s, i) {
       var t = Model.slideTitle(s);
       return Render.slideHTML(s, deck.theme, { play: true, label: (i + 1) + '번 슬라이드' + (t ? ': ' + t : ''), deck: deck, index: i });
@@ -161,6 +168,7 @@
       '.ai{position:fixed;left:16px;bottom:14px;color:#fff;font:600 15px system-ui;background:rgba(0,0,0,.5);padding:4px 10px;border-radius:4px}.ai[hidden]{display:none}' +
       '@media print{html,body{overflow:visible;background:#fff}#stage,.bar,.num,.ai{display:none}#print{display:block}.pp{position:relative;width:16in;height:9in;page-break-after:always;--s:.8;--ox:0px;--oy:0px;overflow:hidden}@page{size:16in 9in;margin:0}}' +
       '</style></head><body><div id="stage" aria-live="polite"></div><div id="print">' + printPages + '</div><div class="bar"></div><div class="num"></div><div class="ai" hidden></div>' +
+      '<script type="application/json" id="pt-deck">' + JSON.stringify(saved).replace(/</g, '\\u003c') + '<\/script>' +
       '<script>' + PtPlayer.toString() + '\n' + Render.ytPoster.toString() + '\n(function(){var D=' + data + ',n=D.pages.length,st=document.getElementById("stage");' +
       // 파일로 열면 유튜브가 '동영상 플레이어 구성 오류'를 내므로 미리보기 그림(누르면 유튜브 새 창)으로 바꾼다
       'if(location.protocol==="file:")D.pages=D.pages.map(function(h){return h.replace(/<iframe class="md" src="https:\\/\\/www\\.youtube-nocookie\\.com\\/embed\\/([\\w-]+)[^"]*" title="([^"]*)"[^>]*><\\/iframe>(<a class="md-yt"[^>]*>[^<]*<\\/a>)?/g,function(m,id,t){return ytPoster(id,t)})});' +
@@ -200,9 +208,10 @@
   // 파일에서 읽은 발표를 앱 형식으로 정리한다. keepId면 id·날짜를 그대로 둔다(동기화용).
   function cleanDeck(d, keepId) {
     var nd = newDeck(String(d.title || '가져온 발표').slice(0, 120), d.slides.map(Model.cleanSlide));
-    if (!nd.slides.length) nd.slides.push(Model.newSlide(Model.layout('title')));
     if (Render.THEMES.some(function (t) { return t.id === d.theme; })) nd.theme = d.theme;
     Model.cleanDeckFields(d, nd);   // 기능 파일이 등록한 발표 전체 항목(GitHub에서 받아 합칠 때도 이 길을 지난다)
+    // HTML 발표(f-html.js)는 장이 없는 것이 정상
+    if (!nd.slides.length && !PtHtml.isHtml(nd)) nd.slides.push(Model.newSlide(Model.layout('title')));
     if (keepId && /^[a-z0-9]{6,40}$/.test(d.id || '')) {
       nd.id = d.id;
       if (typeof d.createdAt === 'number') nd.createdAt = d.createdAt;
@@ -408,10 +417,16 @@
   }
   window.addEventListener('hashchange', route);
 
-  function goPresent(id, i) {
+  function goPresent(id, i, from) {
     var el = document.documentElement;
     if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(function () {});
-    location.hash = '#/present/' + id + (i ? '?i=' + i : '');
+    location.hash = '#/present/' + id + (i ? '?i=' + i : '') + (from ? (i ? '&' : '?') + 'back=' + from : '');
+  }
+
+  // HTML 발표 화면(f-html.js)에 넘기는 공용 도구
+  function htmlTools() {
+    return { app: app, toast: toast, ask: ask, Store: Store, download: download, safeName: safeName, loadImage: loadImage,
+      loadFontCSS: loadFontCSS, goPresent: goPresent, back: back, setTeardown: function (f) { teardown = f; } };
   }
 
   /* ================= 목록 ================= */
@@ -427,7 +442,7 @@
       '<select class="input" id="sort" aria-label="정렬"><option value="updated">최근 고친 순</option><option value="created">만든 순</option><option value="title">제목 순</option></select></div>' +
       '<p class="count"><span id="count" aria-live="polite"></span><span class="ghstat" id="ghstat" aria-live="polite"></span></p><ul class="deck-list" id="dl"></ul>' +
       '<p class="appver">앱 버전 ' + APP_VERSION + '</p></main>' +
-      '<input type="file" id="imp" accept=".json,.pptx,.ppt,application/json" hidden>';
+      '<input type="file" id="imp" accept=".json,.pptx,.ppt,.html,.htm,application/json,text/html" hidden>';
 
     var decks = [];
     var sortKey = localStorage.getItem('pt-sort') || 'updated';
@@ -461,10 +476,11 @@
       }
       if (!list.length) { dl.innerHTML = '<li class="empty"><p>"' + esc(q) + '"이 들어간 제목이 없습니다.</p></li>'; return; }
       dl.innerHTML = list.map(function (d) {
+        var web = PtHtml.isHtml(d);
         return '<li class="deck-row" data-id="' + d.id + '">' +
-          '<a class="deck-thumb fit" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + thumbHTML(d) + '</a>' +
+          '<a class="deck-thumb ' + (web ? 'hx-thumb' : 'fit') + '" href="#/edit/' + d.id + '" aria-label="' + esc(d.title) + ' 편집">' + (web ? '<span>HTML</span>' : thumbHTML(d)) + '</a>' +
           '<div class="deck-meta"><a class="deck-title" href="#/edit/' + d.id + '">' + esc(d.title) + '</a>' +
-          '<span class="deck-sub">' + d.slides.length + '장, ' + fmtDate(d.updatedAt) + ' 고침</span></div>' +
+          '<span class="deck-sub">' + (web ? d.html.n + '장, HTML 발표, ' : d.slides.length + '장, ') + fmtDate(d.updatedAt) + ' 고침</span></div>' +
           '<div class="deck-act"><a class="btn ghost" href="#/edit/' + d.id + '">편집</a>' +
           '<button class="btn accent" data-act="present">발표</button>' +
           '<button class="btn ghost icon" data-act="menu" aria-label="' + esc(d.title) + ' 더 보기" aria-haspopup="menu">' + dots() + '</button></div></li>';
@@ -497,7 +513,7 @@
         } },
         '-',
         { label: 'HTML 파일로 내보내기', run: function () { exportHTML(d); } },
-        { label: 'PDF로 저장(인쇄)', run: function () { printDeck(d); } },
+        PtHtml.isHtml(d) ? null : { label: 'PDF로 저장(인쇄)', run: function () { printDeck(d); } },
         { label: '백업 파일(.json)로 내보내기', run: function () { exportJSON([d], safeName(d.title) + '.json'); } },
         '-',
         { label: '삭제', danger: true, run: function () {
@@ -536,6 +552,11 @@
     $('#imp').onchange = function () {
       var f = this.files[0]; this.value = '';
       if (!f) return;
+      if (/\.html?$/i.test(f.name)) {   // HTML 파일(f-html.js)
+        PtHtml.importFile(f, { Store: Store, cleanDeck: cleanDeck, newDeck: newDeck, toast: toast }).then(load)
+          .catch(function (e) { toast('가져오지 못했습니다: ' + (e.message || '파일 형식 확인')); });
+        return;
+      }
       if (window.PtPptxIn && /\.pptx?$/i.test(f.name)) { window.PtPptxIn.importFile(f, { save: Store.put, toast: toast }).then(function (d) { if (d) load(); }); return; }   // PowerPoint 파일(f-pptx-in.js)
       readJSONFile(f).then(function (list) {
         return Promise.all(list.map(Store.put)).then(function () { toast('발표 ' + list.length + '개를 가져왔습니다'); load(); });
@@ -601,6 +622,7 @@
   function viewEdit(id, q) {
     Store.get(id).then(function (deck) {
       if (!deck) return notFound();
+      if (PtHtml.isHtml(deck)) return PtHtml.openEditor(deck, q, htmlTools());
       var converted = Model.upgrade(deck);
       if (converted) Store.put(deck);
       Editor.open({ deck: deck, q: q, converted: converted, h: {
@@ -629,6 +651,8 @@
   function viewPresent(id, q, presenter) {
     Store.get(id).then(function (deck) {
       if (!deck) return notFound();
+      // HTML 발표는 발표자 화면이 따로 없다
+      if (PtHtml.isHtml(deck)) return PtHtml.openPresent(deck, q, htmlTools());
       Model.upgrade(deck);
       var n = deck.slides.length, cur = clamp(+q.i || 0, 0, n - 1);
       var so = showOpts(deck), tools = null;

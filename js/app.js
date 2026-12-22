@@ -237,17 +237,16 @@
     return Store.update(id, function (now) { if (!now) return null; now.gh = gh; return now; });
   }
 
-  // 예전 판이 남긴 올린 기록에는 위치가 없다. 지금 폴더에 올린 기록이면 지금 위치로 적는다.
-  // 설정을 바꾸기 전과 맞추기를 시작할 때 부른다
+  // 예전 판이 남긴 올린 기록에는 위치가 없다. 지금 연결된 폴더에 올린 기록이면 지금 위치로, 그 밖에는(연결을 끊었던 경우 등)
+  // '?'(모름)로 확정한다. 모름은 어느 위치와도 같지 않아 지우지 않는다. 설정을 바꾸기 전과 맞추기를 시작할 때 부른다
   function stampTarget() {
-    if (!GH.ready()) return Promise.resolve();
-    var to = GH.target(), folder = GH.folder();
+    var ready = GH.ready(), to = GH.target(), folder = GH.folder();
     return Store.all().then(function (list) {
       return (list || []).reduce(function (p, d) {
-        var path = d.gh && !d.gh.to ? String(d.gh.path) : '';
-        if (path.slice(0, path.lastIndexOf('/')) !== folder) return p;
+        if (!d.gh || d.gh.to) return p;
+        var path = String(d.gh.path), here = ready && path.slice(0, path.lastIndexOf('/')) === folder;
         return p.then(function () {
-          return Store.update(d.id, function (now) { if (!now || !now.gh || now.gh.to) return null; now.gh.to = to; return now; });
+          return Store.update(d.id, function (now) { if (!now || !now.gh || now.gh.to) return null; now.gh.to = here ? to : '?'; return now; });
         });
       }, Promise.resolve());
     });

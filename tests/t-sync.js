@@ -154,6 +154,27 @@ module.exports = function (t, lib) {
     });
   });
 
+  t.test('이전 판에서 연결을 끊은 뒤 다른 저장소를 연결해도 발표가 남는다', async function (env) {
+    await synced(env, async function (p, gh) {
+      await forgetTarget(p);
+      await p.evaluate(function () { localStorage.removeItem('pt-gh'); });
+      await p.reload();
+      await p.waitForSelector('#more');
+      await p.click('#more');
+      await p.click('text=GitHub 저장소에 저장하기');
+      await p.fill('#ghf input[name=repo]', 'a/c');
+      await p.fill('#ghf input[name=folder]', 'one');
+      await p.fill('#ghf input[name=token]', 't');
+      await p.click('#ghok');
+      await p.waitForSelector('#ghf', { state: 'detached' });
+      await p.waitForTimeout(1000);
+      await p.waitForSelector('#sync:not([disabled])');
+      await syncNow(p);
+      lib.eq((await decks(p)).length, 1);
+      lib.eq(Object.keys(gh.repos['a/c']).length, 1);
+    });
+  });
+
   t.test('저장소에 닿지 않게 되면 발표를 지우지 않고 알린다', async function (env) {
     await synced(env, async function (p, gh) {
       gh.closed = true;

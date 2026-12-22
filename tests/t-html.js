@@ -28,6 +28,7 @@ var FIXTURE = [
   '</div><script>',
   'try{window.__probe=String(parent.localStorage.getItem("pt-secret"))}catch(e){window.__probe="blocked"}',
   'var S=document.querySelectorAll(".slide"),i=0;function show(n){i=Math.max(0,Math.min(S.length-1,n));S.forEach(function(s,k){s.classList.toggle("on",k===i)})}',
+  'addEventListener("hashchange",function(){var m=/^#s(\\d+)$/.exec(location.hash);if(m)show(+m[1]-1)});',
   'document.addEventListener("keydown",function(e){if(e.key==="ArrowRight")show(i+1);if(e.key==="ArrowLeft")show(i-1)});show(0);',
   '</script></body></html>'
 ].join('');
@@ -333,6 +334,279 @@ module.exports = function (t, lib) {
     await p.waitForSelector('.toast.show');
     lib.assert((await p.textContent('.toast')).indexOf('예전') > -1);
     lib.eq(await p.locator('.deck-row').count(), 0);
+  });
+
+  /* ---------- 검토에서 나온 것 ---------- */
+  // 가짜 GitHub 저장소. files: { 경로: { text, sha } }
+  async function mockGitHub(p, opts) {
+    opts = opts || {};
+    var files = {}, n = 0;
+    await p.route('https://api.github.com/**', async function (route) {
+      var req = route.request(), u = new URL(req.url()), path = decodeURIComponent(u.pathname.split('/contents/')[1] || '');
+      var cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,PUT,DELETE,OPTIONS' };
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      var json = function (o) { return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(o) }); };
+      if (req.method() === 'GET' && files[path]) return route.fulfill({ status: 200, headers: cors, body: files[path].text });
+      if (req.method() === 'GET') return json(Object.keys(files).map(function (k) { return { type: 'file', name: k.split('/').pop(), path: k, sha: files[k].sha }; }));
+      var body = JSON.parse(req.postData() || '{}');
+      if (req.method() === 'PUT') {
+        if (opts.beforePut) await opts.beforePut();
+        files[path] = { text: Buffer.from(body.content, 'base64').toString('utf8'), sha: 'sha' + (++n) };
+        return json({ content: { sha: files[path].sha } });
+      }
+      delete files[path];
+      return json({});
+    });
+    await p.evaluate(function () { localStorage.removeItem('pt-gh-last'); localStorage.setItem('pt-gh', JSON.stringify({ repo: 'a/b', token: 't', folder: 'decks', branch: 'main' })); });
+    return { files: files, off: async function () { await p.evaluate(function () { ['pt-gh', 'pt-gh-deleted', 'pt-gh-last'].forEach(function (k) { localStorage.removeItem(k); }); }); await p.unroute('https://api.github.com/**'); } };
+  }
+  async function waitFor(fn, msg) {
+    for (var i = 0; i < 100; i++) { if (await fn()) return; await new Promise(function (r) { setTimeout(r, 100); }); }
+    throw new Error('기다려도 되지 않음: ' + msg);
+  }
+
+  async function gitHubTest(env, opts, body) {
+    var gh = await mockGitHub(env.page, opts);
+    try { await body(gh); } finally { await gh.off(); }
+  }
+
+  t.test('GitHub: HTML 발표는 예전 앱이 모르는 이름으로 올리고, 다른 기기에서 그대로 받는다', async function (env) {
+    var p = env.page;
+    await importHTML(p);
+    await gitHubTest(env, {}, async function (gh) {
+      await p.reload(); await p.waitForSelector('#sync:not([hidden])');
+      await waitFor(function () { return Object.keys(gh.files).length === 1; }, '올리기');
+      var name = Object.keys(gh.files)[0];
+      // 17판까지의 앱이 쓰던 규칙
+      lib.assert(!/__([a-z0-9]{6,40})\.json$/i.test(name), '예전 앱이 읽으면 내용이 지워짐: ' + name);
+      await p.waitForTimeout(500);
+      await p.evaluate(async function () { var all = await Store.all(); await Store.remove(all[0].id); localStorage.removeItem('pt-gh-last'); });
+      await p.reload(); await p.waitForSelector('.deck-row');
+      var all = await p.evaluate(function () { return Store.all(); });
+      lib.assert(all.length === 1 && all[0].html && all[0].html.src.indexOf('function show(n)') > -1);
+    });
+  });
+
+  // 올리는 동안 고치면, 고친 것이 남고 다음 동기화에 올라가야 한다
+  async function editWhileUploading(env) {
+    var p = env.page, release, started = false;
+    var gate = new Promise(function (r) { release = r; });
+    await gitHubTest(env, { beforePut: function () { started = true; return gate; } }, async function (gh) {
+      await p.reload(); await p.waitForSelector('#sync:not([hidden])');
+      await waitFor(function () { return started; }, '올리기 시작');
+      await p.evaluate(async function () { var d = (await Store.all())[0]; d.title = '올리는 중에 고침'; d.updatedAt = Date.now() + 1000; await Store.put(d); });
+      release();
+      await waitFor(async function () { return await p.evaluate(async function () { return !!(await Store.all())[0].gh; }); }, '올리기 끝');
+      await p.waitForTimeout(500);
+      lib.eq(await p.evaluate(async function () { return (await Store.all())[0].title; }), '올리는 중에 고침');
+      await p.click('#sync');
+      await waitFor(function () { return Object.keys(gh.files).some(function (k) { return gh.files[k].text.indexOf('올리는 중에 고침') > -1; }); }, '고친 것 올리기');
+    });
+  }
+
+  t.test('GitHub: 올리는 동안 고친 내용이 덮어써지지 않는다(HTML 발표)', async function (env) {
+    await importHTML(env.page);
+    await editWhileUploading(env);
+  });
+
+  t.test('GitHub: 올리는 동안 고친 내용이 덮어써지지 않는다(보통 발표)', async function (env) {
+    var p = env.page;
+    await clearDecks(p);
+    await lib.newDeck(p, '보통 발표');
+    await p.waitForTimeout(700);
+    await p.evaluate(function () { location.hash = '#/'; });
+    await p.waitForSelector('.deck-row');
+    await editWhileUploading(env);
+  });
+
+  t.test('GitHub: HTML 편집 화면을 떠나면 올린다', async function (env) {
+    var p = env.page;
+    await importHTML(p); await openFirst(p);
+    await gitHubTest(env, {}, async function (gh) {
+      // 목록 화면의 자동 맞춤(30초에 한 번)이 대신 올리지 않게
+      await p.evaluate(function () { localStorage.setItem('pt-gh-last', String(Date.now())); });
+      await p.reload(); await p.waitForSelector('#hx-frame');
+      await p.frameLocator('#hx-frame').locator('[data-pt-cur] h2').waitFor();
+      await p.frameLocator('#hx-frame').locator('#s1 h2').click();
+      await p.keyboard.press('End'); await p.keyboard.type(' 올림');
+      await p.evaluate(function () { location.hash = '#/'; });
+      await waitFor(function () { return Object.keys(gh.files).some(function (k) { return gh.files[k].text.indexOf('첫 번째 장 올림') > -1; }); }, '올리기');
+    });
+  });
+
+  t.test('큰 발표도 백업 되돌리기에서 사라지지 않고, 30MB를 넘기는 그림 바꾸기는 막는다', async function (env) {
+    var p = env.page;
+    await clearDecks(p);
+    lib.assert(await p.evaluate(function () {
+      var big = '<section class="slide">x</section>' + new Array(31 * 1024 * 1024 + 1).join(' ');
+      return !!Model.cleanDeckFields({ html: { src: big, n: 1 } }, {}).html;
+    }), '읽을 때 크기로 버리지 않음');
+    var pad = '<!--' + new Array(30 * 1024 * 1024 - FIXTURE.length - 2000).join('x') + '-->';
+    await importHTML(p, FIXTURE.replace('</body>', pad + '</body>'));
+    await openFirst(p);
+    var url = await p.evaluate(function () {
+      var c = document.createElement('canvas'); c.width = c.height = 500;
+      var x = c.getContext('2d'), d = x.createImageData(500, 500);
+      for (var i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+      x.putImageData(d, 0, 0); return c.toDataURL('image/png');
+    });
+    await p.frameLocator('#hx-frame').locator('#s1 svg.art').click();
+    await p.setInputFiles('#hx-pic-file', { name: 'n.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') });
+    await p.waitForSelector('.toast.show:has-text("30MB")');
+    lib.assert((await saved(p)).html.src.indexOf(RED) > -1, '원래 그림이 남아야 함');
+  });
+
+  t.test('앱에서 내보낸 파일은 30MB가 넘어도 다시 가져온다', async function (env) {
+    var p = env.page;
+    await clearDecks(p);
+    var html = '<!DOCTYPE html><html><body><script type="application/json" id="pt-deck">{"title":"큰 것","slides":[{"els":[]}]}</script><!--' +
+      new Array(31 * 1024 * 1024).join('x') + '--></body></html>';
+    await p.setInputFiles('#imp', htmlFile('큰것.html', html));
+    await p.waitForSelector('.deck-row');
+    lib.eq(await p.textContent('.deck-title'), '큰 것');
+  });
+
+  t.test('EUC-KR로 저장한 HTML도 글자가 깨지지 않는다', async function (env) {
+    var p = env.page;
+    await clearDecks(p);
+    var head = '<!DOCTYPE html><html><head><meta charset="euc-kr"><title>', tail = '</title></head><body><section class="slide"><h2>x</h2></section></body></html>';
+    var buf = Buffer.concat([Buffer.from(head), Buffer.from([0xC7, 0xD1, 0xB1, 0xDB]), Buffer.from(tail)]);
+    await p.setInputFiles('#imp', { name: 'e.html', mimeType: 'text/html', buffer: buf });
+    await p.waitForSelector('.deck-row');
+    lib.eq(await p.textContent('.deck-title'), '한글');
+    var d = await p.evaluate(async function () { return (await Store.all())[0]; });
+    lib.assert(/charset="utf-8"/i.test(d.html.src), 'UTF-8로 저장하므로 선언도 바꿈');
+  });
+
+  t.test('Enter로 바꾼 줄이 저장한 파일에도 남고, 원본의 들여쓰기는 드러나지 않는다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('<h2>첫 번째 장</h2>', '<h2>\n      첫 번째 장\n    </h2>'));
+    await openFirst(p);
+    var f = p.frameLocator('#hx-frame');
+    await f.locator('#s1 h2').click();
+    lib.eq(await f.locator('#s1 h2').evaluate(function (e) { return e.innerText; }), '첫 번째 장');
+    await p.keyboard.press('End'); await p.keyboard.press('Enter'); await p.keyboard.type('둘째 줄');
+    var out = await download(p, function () { return p.click('#hx-save'); });
+    var pg = await standalone(env, out);
+    lib.eq(await pg.evaluate(function () { return document.querySelector('h2').innerText; }), '첫 번째 장\n둘째 줄');
+    await pg.close();
+  });
+
+  t.test('그림 전체를 바꿔도 단계·번호 속성과 다른 장이 쓰는 정의가 남는다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('<svg width="100" height="100"><defs>', '<svg id="draw" data-from="2" width="100" height="100"><defs>'));
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="1"]'); await p.click('#hx-steps button[data-k="2"]');
+    await p.frameLocator('#hx-frame').locator('#draw').click();
+    await p.setInputFiles('#hx-pic-file', { name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(BLUE_B64, 'base64') });
+    await p.frameLocator('#hx-frame').locator('img#draw').waitFor({ state: 'attached' });
+    var d = await saved(p);
+    lib.assert(/<img [^>]*data-from="2"/.test(d.html.src) && /<img [^>]*id="draw"/.test(d.html.src), '속성 유지');
+    lib.assert(d.html.src.indexOf('id="g2"') > -1, '다른 장이 쓰는 그라데이션');
+  });
+
+  t.test('따옴표가 있는 url("#…")로 쓰는 정의도 장을 지울 때 남긴다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('</style>', '#s3 rect{fill:url("#g2")}</style>').replace('<rect width="100" height="100" fill="url(#g2)"/></svg></section></div>', '<rect width="100" height="100"/></svg></section></div>'));
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="1"]'); await p.click('#hx-del'); await p.click('dialog button[value=ok]');
+    await p.waitForFunction(function () { return document.querySelectorAll('#hx-list button[data-i]').length === 2; });
+    lib.assert((await saved(p)).html.src.indexOf('id="g2"') > -1);
+  });
+
+  t.test('저장에 한 번 실패해도 나중에 다시 저장한다', async function (env) {
+    var p = env.page;
+    await importHTML(p); await openFirst(p);
+    await p.evaluate(function () {
+      var P = IDBObjectStore.prototype, put = P.put;
+      P.put = function () { P.put = put; throw new DOMException('가득 참', 'QuotaExceededError'); };
+    });
+    await p.frameLocator('#hx-frame').locator('#s1 h2').click();
+    await p.keyboard.press('End'); await p.keyboard.type(' 다시');
+    await p.waitForSelector('.toast.show:has-text("저장하지 못했습니다")');
+    var id = await p.evaluate(function () { return location.hash.split('/')[2]; });
+    await p.evaluate(function () { location.hash = '#/'; });
+    await p.waitForSelector('.deck-row'); await p.waitForTimeout(500);
+    lib.assert((await lib.storedDeck(p, id)).html.src.indexOf('첫 번째 장 다시') > -1);
+  });
+
+  t.test('picture 안의 그림을 바꾸면 화면에 보이는 그림이 바뀐다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('<h2>세 번째 장</h2>', '<h2>세 번째 장</h2><picture><source srcset="' + RED + '"><img id="pp" src="' + RED + '" width="50" height="50" alt=""></picture>'));
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="2"]');
+    await p.frameLocator('#hx-frame').locator('#pp').click();
+    await p.setInputFiles('#hx-pic-file', { name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(BLUE_B64, 'base64') });
+    var d = await saved(p);
+    lib.assert(d.html.src.indexOf('<source') < 0, '옛 그림을 가리키는 source가 없어야 함');
+  });
+
+  t.test('장마다 감싼 틀이 따로 있으면 틀째 순서를 바꾼다', async function (env) {
+    var p = env.page;
+    await importHTML(p, '<!DOCTYPE html><html><body><main><div id="w1"><section class="slide"><h2>가</h2></section></div><div id="w2"><section class="slide"><h2>나</h2></section></div></main></body></html>');
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="1"]'); await p.click('#hx-up');
+    lib.assert(/<div id="w2"><section class="slide"><h2>나<\/h2><\/section><\/div><div id="w1"><section class="slide"><h2>가/.test((await saved(p)).html.src));
+  });
+
+  t.test('내려받는 HTML은 브라우저가 앱 주소로 열 수 없는 형식으로 만든다', async function (env) {
+    var p = env.page;
+    await importHTML(p); await openFirst(p);
+    await p.evaluate(function () { window.__types = []; var make = URL.createObjectURL; URL.createObjectURL = function (b) { window.__types.push(b.type); return make.call(URL, b); }; });
+    await download(p, function () { return p.click('#hx-save'); });
+    await p.evaluate(function () { location.hash = '#/'; }); await p.waitForSelector('.deck-row');
+    await exportedAppHTML(p);
+    lib.eq(await p.evaluate(function () { return window.__types; }), ['application/octet-stream', 'application/octet-stream']);
+  });
+
+  t.test('그림 속 글: 안 바꾸면 모양 그대로, 바꾸면 누른 부분만 바뀐다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('<h2>세 번째 장</h2>', '<h2>세 번째 장</h2><svg id="tx" width="800" height="100"><text x="0" y="60" font-size="50">합계 <tspan fill="red">42</tspan> 개</text></svg>'));
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="2"]');
+    var text = p.frameLocator('#hx-frame').locator('#tx text');
+    var open = function () { return text.click({ position: { x: 20, y: 20 } }); };
+    await open(); await p.click('dialog button[value=ok]');
+    await p.waitForTimeout(700);
+    lib.assert((await lib.storedDeck(p)).html.src.indexOf('합계 <tspan fill="red">42</tspan> 개') > -1, '그대로');
+    await open(); await p.locator('dialog input').nth(1).fill('57'); await p.click('dialog button[value=ok]');
+    var d = await saved(p);
+    lib.assert(d.html.src.indexOf('합계 <tspan fill="red">57</tspan> 개') > -1, d.html.src.slice(d.html.src.indexOf('id="tx"'), d.html.src.indexOf('id="tx"') + 200));
+  });
+
+  t.test('foreignObject 안의 글도 눌러 고친다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('<h2>세 번째 장</h2>', '<h2>세 번째 장</h2><svg width="600" height="120"><foreignObject width="600" height="120"><div id="fo">그림 안 설명</div></foreignObject></svg>'));
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="2"]');
+    await p.frameLocator('#hx-frame').locator('#fo').click();
+    await p.keyboard.press('End'); await p.keyboard.type(' 고침');
+    lib.assert((await saved(p)).html.src.indexOf('그림 안 설명 고침') > -1);
+  });
+
+  t.test('불러오지 못하고 매달린 그림이 있어도 바로 고칠 수 있다', async function (env) {
+    var p = env.page;
+    var held = [];
+    await p.route('**/hang.png', function (r) { held.push(r); });
+    await importHTML(p, FIXTURE.replace('<h2>세 번째 장</h2>', '<h2>세 번째 장</h2><img src="hang.png" alt="">'));
+    await p.click('.deck-row a.deck-title');
+    await p.frameLocator('#hx-frame').locator('[data-pt-cur] h2').waitFor({ timeout: 5000 });
+    lib.assert(!(await p.frameLocator('#hx-frame').locator('#s3').isVisible()), '고른 장만 보임');
+    for (var i = 0; i < held.length; i++) await held[i].fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(BLUE_B64, 'base64') }).catch(function () {});
+    await p.unroute('**/hang.png');
+  });
+
+  t.test('발표는 고치던 장부터 시작하고, 저장 공간을 쓰는 발표 파일도 돈다', async function (env) {
+    var p = env.page;
+    await importHTML(p, FIXTURE.replace('var S=document', 'localStorage.setItem("x",localStorage.getItem("x")||"1");sessionStorage.getItem("y");var S=document'));
+    await openFirst(p);
+    await p.click('#hx-list button[data-i="2"]');
+    await p.click('#hx-present');
+    var fr = await (await p.waitForSelector('#hx-show iframe')).contentFrame();
+    await fr.waitForSelector('#s3.on', { timeout: 5000 });
+    await p.click('#hx-exit');
+    await p.waitForSelector('#hx-frame');
+    dropHarnessErrors(env);
   });
 
   t.test('HTML 발표가 아닌 파일은 알리고 넣지 않는다', async function (env) {

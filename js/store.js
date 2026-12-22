@@ -45,6 +45,26 @@ var Store = (function () {
       var l = lsAll().filter(function (d) { return d.id !== deck.id; }); l.push(deck); lsSave(l);
     });
   }
+  // 읽고 고쳐 쓰기를 한 번에 해서 그 사이에 다른 저장이 끼어들지 않게 한다.
+  // fn(저장된 것 또는 undefined)이 돌려준 것을 쓴다(없으면 안 씀)
+  function update(id, fn) {
+    return req('readwrite', function (s) {
+      var out = { result: null };
+      if (!s) {
+        var next = fn(lsAll().filter(function (d) { return d.id === id; })[0]);
+        if (next) { lsSave(lsAll().filter(function (d) { return d.id !== id; }).concat([next])); out.result = next; }
+        return out;
+      }
+      var got = s.get(id);
+      got.onsuccess = function () {
+        try {
+          var next = fn(got.result);
+          if (next) { s.put(next); out.result = next; }
+        } catch (e) { s.transaction.abort(); }   // 쓰지 못하면 실패로 알린다(req의 onabort)
+      };
+      return out;
+    });
+  }
   function remove(id) {
     return req('readwrite', function (s) {
       if (s) return s.delete(id);
@@ -57,5 +77,5 @@ var Store = (function () {
     navigator.storage.persisted().then(function (p) { if (!p) navigator.storage.persist(); }).catch(function () {});
   }
 
-  return { all: all, get: get, put: put, remove: remove };
+  return { all: all, get: get, put: put, update: update, remove: remove };
 })();

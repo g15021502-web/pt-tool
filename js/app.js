@@ -141,7 +141,7 @@
 
   function exportHTML(deck) {
     // 가져온 HTML 발표는 그 파일 그대로가 결과물이다(f-html.js)
-    if (PtHtml.isHtml(deck)) return download(safeName(deck.title) + '.html', deck.html.src, 'text/html');
+    if (PtHtml.isHtml(deck)) return download(safeName(deck.title) + '.html', deck.html.src, 'application/octet-stream');
     return PtHtml.askNotes(plainDeck(deck)).then(function (data) {
       if (!data) return;
       return loadFontCSS().then(function (f) { buildHTML(deck, f, data); }, function () {
@@ -179,7 +179,8 @@
       'onkeydown=function(e){if(e.target.closest&&e.target.closest("[data-click],[data-media]")&&(e.key==="Enter"||e.key===" "))return;if(["ArrowRight","ArrowDown","PageDown"," ","Enter"].indexOf(e.key)>-1){e.preventDefault();P.next()}else if(["ArrowLeft","ArrowUp","PageUp","Backspace"].indexOf(e.key)>-1){P.prev()}else if(e.key==="Home")P.go(0);else if(e.key==="End")P.go(n-1);else if((e.key==="s"||e.key==="S")&&P.hasAuto()){P.setAuto();au()}else if(e.key==="f"||e.key==="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};' +
       'var x0=null;st.onpointerdown=function(e){x0=e.clientX};st.onpointerup=function(e){if(x0==null)return;var d=e.clientX-x0;x0=null;if(Math.abs(d)>50){d<0?P.next():P.prev();return}if(P.target(e))return;e.clientX>innerWidth/3?P.next():P.prev()};P.go(Math.max(0,D.hidden.indexOf(false)))})();' +
       '<\/script></body></html>';
-    download(safeName(deck.title) + '.html', html, 'text/html');
+    // text/html 로 만들면 내려받지 않고 여는 브라우저에서 앱 주소로 실행되어 저장한 토큰을 읽을 수 있다
+    download(safeName(deck.title) + '.html', html, 'application/octet-stream');
   }
 
   function printDeck(deck) {
@@ -228,16 +229,21 @@
     Model.deckFields().forEach(function (k) { if (d[k] !== undefined) o[k] = d[k]; });
     return o;
   }
-  function ghPath(d) { return GH.folder() + '/' + safeName(d.title).replace(/\s+/g, '_') + '__' + d.id + '.json'; }
-  function ghId(name) { var m = /__([a-z0-9]{6,40})\.json$/i.exec(name); return m ? m[1] : null; }
+  // HTML 발표는 이름을 .html.json 으로 둔다. 17판까지의 앱이 빈 발표로 읽어 덮어쓰지 않게(그 앱은 이 이름을 모른다)
+  function ghPath(d) { return GH.folder() + '/' + safeName(d.title).replace(/\s+/g, '_') + '__' + d.id + (PtHtml.isHtml(d) ? '.html' : '') + '.json'; }
+  function ghId(name) { var m = /__([a-z0-9]{6,40})(\.html)?\.json$/i.exec(name); return m ? m[1] : null; }
+  // 맞추는 동안에도 고칠 수 있으므로, 처음에 읽은 발표를 다시 쓰지 않고 저장된 것에 올린 기록만 적는다
+  function markSynced(id, gh) {
+    return Store.update(id, function (now) { if (!now) return null; now.gh = gh; return now; });
+  }
 
   function ghUpload(d, r) {
-    var path = ghPath(d), text = JSON.stringify(plainDeck(d), null, 1);
+    var path = ghPath(d), text = JSON.stringify(plainDeck(d), null, 1), at = d.updatedAt;
     var msg = '발표 저장: ' + d.title;
     var p = (r && r.path !== path)
       ? GH.write(path, text, null, msg).then(function (sha) { return GH.remove(r.path, r.sha, '발표 이름 바뀜: ' + d.title).then(function () { return sha; }); })
       : GH.write(path, text, r && r.sha, msg);
-    return p.then(function (sha) { d.gh = { path: path, sha: sha, at: d.updatedAt }; return Store.put(d); });
+    return p.then(function (sha) { return markSynced(d.id, { path: path, sha: sha, at: at }); });
   }
 
   // onlyId를 주면 그 발표 하나만 맞춘다
@@ -269,7 +275,10 @@
           steps.push(function () {
             if (!r) {
               // 다른 기기에서 지운 발표: 여기서 고친 게 없으면 여기서도 지운다
-              if (d.gh && d.gh.sha && !changed) return Store.remove(d.id).then(function () { res.del++; });
+              if (d.gh && d.gh.sha && !changed) return Store.get(d.id).then(function (now) {
+                if (!now || now.updatedAt > d.updatedAt) return null;
+                return Store.remove(d.id).then(function () { res.del++; });
+              });
               return ghUpload(d, null).then(function () { res.up++; });
             }
             if (d.gh && d.gh.sha === r.sha) {
@@ -278,13 +287,16 @@
             return GH.read(r.path).then(function (rd) {
               var nd = cleanDeck(rd, true);
               if (nd.id !== d.id) return null;
-              if (nd.updatedAt > d.updatedAt) {
-                nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
-                return Store.put(nd).then(function () { res.down++; });
-              }
-              if (d.updatedAt > nd.updatedAt || r.path !== ghPath(d)) return ghUpload(d, r).then(function () { res.up++; });
-              d.gh = { path: r.path, sha: r.sha, at: d.updatedAt };
-              return Store.put(d);
+              return Store.get(d.id).then(function (now) {
+                if (!now) return null;
+                if (nd.updatedAt > now.updatedAt) {
+                  nd.gh = { path: r.path, sha: r.sha, at: nd.updatedAt };
+                  return Store.update(d.id, function (cur) { return cur && nd.updatedAt > cur.updatedAt ? nd : null; })
+                    .then(function (put) { if (put) res.down++; });
+                }
+                if (now.updatedAt > nd.updatedAt || r.path !== ghPath(now)) return ghUpload(now, r).then(function () { res.up++; });
+                return markSynced(d.id, { path: r.path, sha: r.sha, at: now.updatedAt });
+              });
             });
           });
         });
@@ -426,7 +438,7 @@
   // HTML 발표 화면(f-html.js)에 넘기는 공용 도구
   function htmlTools() {
     return { app: app, toast: toast, ask: ask, Store: Store, download: download, safeName: safeName, loadImage: loadImage,
-      loadFontCSS: loadFontCSS, goPresent: goPresent, back: back, setTeardown: function (f) { teardown = f; } };
+      loadFontCSS: loadFontCSS, goPresent: goPresent, back: back, GH: GH, ghSync: ghSync, setTeardown: function (f) { teardown = f; } };
   }
 
   /* ================= 목록 ================= */

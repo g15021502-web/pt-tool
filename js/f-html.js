@@ -7,11 +7,13 @@ var PtHtml = (function () {
   // 두 권한을 한 틀에 함께 주면 안 된다.
   var SANDBOX_EDIT = 'allow-same-origin';
   var SANDBOX_SHOW = 'allow-scripts allow-popups allow-popups-to-escape-sandbox';
-  var MAX = 30 * 1024 * 1024;
+  var MAX = 30 * 1024 * 1024;           // 바깥 HTML과, 편집 화면에서 그림을 바꾼 뒤의 크기
+  var APP_MAX = 500 * 1024 * 1024;      // 앱에서 내보낸 파일(그림·영상이 세 번 담겨 커진다)
   var XLINK = 'http://www.w3.org/1999/xlink';
 
+  // 크기는 여기서 보지 않는다. 여기서 버리면 백업 되돌리기·동기화 때 발표 내용이 통째로 사라진다
   Model.defField('deck', 'html', function (v) {
-    if (!v || typeof v !== 'object' || typeof v.src !== 'string' || !v.src || v.src.length > MAX) return undefined;
+    if (!v || typeof v !== 'object' || typeof v.src !== 'string' || !v.src) return undefined;
     return { src: v.src, n: Math.round(Math.max(1, Math.min(2000, +v.n || 1))) };
   });
 
@@ -60,6 +62,33 @@ var PtHtml = (function () {
   }
 
   /* ---------- 가져오기 ---------- */
+  // 한글 HTML은 EUC-KR로 저장된 것이 있어 파일에 적힌 방식대로 읽는다
+  function decode(buf) {
+    var b = new Uint8Array(buf), label = '';
+    if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) label = 'utf-8';
+    else if (b[0] === 0xFF && b[1] === 0xFE) label = 'utf-16le';
+    else if (b[0] === 0xFE && b[1] === 0xFF) label = 'utf-16be';
+    else {
+      var head = String.fromCharCode.apply(null, b.subarray(0, 4096));
+      var m = /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(head);
+      if (m) label = m[1].toLowerCase();
+      if (/^utf-?16/.test(label)) label = 'utf-8';
+      if (/^(cp949|ms949|windows-949|x-windows-949|uhc)$/.test(label)) label = 'euc-kr';
+    }
+    var reader = null;
+    try { if (label) reader = new TextDecoder(label); } catch (e) {}
+    if (!reader) {
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { reader = new TextDecoder('euc-kr'); }
+    }
+    var text = reader.decode(b);
+    return reader.encoding === 'utf-8' ? text : utf8Meta(text);
+  }
+  // 저장할 때는 UTF-8이므로 파일 속 선언도 맞춘다
+  function utf8Meta(text) {
+    var re = /(<meta[^>]+charset\s*=\s*["']?\s*)[\w-]+/i;
+    if (re.test(text)) return text.replace(re, '$1utf-8');
+    return text.replace(/<head(\s[^>]*)?>/i, function (m) { return m + '<meta charset="utf-8">'; });
+  }
   function relativeRefs(doc) {
     return $$('img[src],script[src],link[rel=stylesheet][href],source[src],video[src],audio[src],image', doc).some(function (e) {
       var u = e.getAttribute('src') || e.getAttribute('href') || e.getAttributeNS(XLINK, 'href') || '';
@@ -68,8 +97,8 @@ var PtHtml = (function () {
   }
   // h: { Store, cleanDeck, newDeck, toast }
   function importFile(file, h) {
-    if (file.size > MAX) return Promise.reject(new Error('파일이 너무 큽니다(30MB까지)'));
-    return file.text().then(function (text) {
+    if (file.size > APP_MAX) return Promise.reject(new Error('파일이 너무 큽니다'));
+    return file.arrayBuffer().then(decode).then(function (text) {
       if (!text.trim()) throw new Error('내용이 없는 파일입니다');
       var doc = parse(text);
       var data = doc.querySelector('script#pt-deck[type="application/json"]');
@@ -80,6 +109,7 @@ var PtHtml = (function () {
         deck = h.cleanDeck(d, false);
         return h.Store.put(deck).then(function () { h.toast('발표를 가져왔습니다'); });
       }
+      if (file.size > MAX) throw new Error('파일이 너무 큽니다(30MB까지)');
       // 예전 방식으로 내보낸 파일은 화면을 스크립트 속 자료로 그려서, 글을 고쳐도 발표에 안 나타난다
       if (doc.querySelector('#stage') && doc.querySelector('#print .pp .slide')) {
         throw new Error('예전 앱에서 내보낸 HTML은 그대로 고칠 수 없습니다. 원래 발표가 있는 기기에서 다시 내보내 주세요');
@@ -131,6 +161,16 @@ var PtHtml = (function () {
   }
 
   /* ---------- 발표 ---------- */
+  // 막힌 틀에서는 localStorage를 읽는 것만으로 오류가 나 발표 스크립트가 멈추므로, 그때는 잠깐 쓰는 저장 공간을 대신 둔다
+  var STORE_SHIM = '<script>["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){var m=Object.create(null);' +
+    'Object.defineProperty(window,n,{configurable:true,value:{getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)},' +
+    'removeItem:function(k){delete m[k]},clear:function(){m=Object.create(null)},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}}})}})<\/script>';
+  // 발표 스크립트보다 먼저 돌게 머리에 넣는다(문서 선언 앞에 두면 화면 방식이 바뀐다)
+  function withShim(src) {
+    var m = /<head(\s[^>]*)?>/i.exec(src) || /^\s*<!doctype[^>]*>/i.exec(src);
+    var at = m ? m.index + m[0].length : 0;
+    return src.slice(0, at) + STORE_SHIM + src.slice(at);
+  }
   // h: { app, loadFontCSS, setTeardown }
   function openPresent(deck, q, h) {
     var backTo = q.back === 'edit' ? '#/edit/' + deck.id + (q.i ? '?i=' + (+q.i || 0) : '') : '#/';
@@ -156,8 +196,11 @@ var PtHtml = (function () {
       if (gone) return;
       frame.onload = function () { frame.focus(); };
       // 틀 안에서 누른 키는 밖에서 알 수 없어, 끝내기 키만 알려 주는 작은 스크립트를 덧붙인다
-      frame.srcdoc = deck.html.src + '<style>' + font + '</style>' +
-        '<script>addEventListener("keydown",function(e){if(e.key==="Escape")parent.postMessage("pt-exit","*")},true)<\/script>';
+      // 고치던 장부터: 주소 끝의 #s번호를 아는 발표 파일에서 통한다
+      var from = +q.i || 0;
+      frame.srcdoc = withShim(deck.html.src) + '<style>' + font + '</style>' +
+        '<script>addEventListener("keydown",function(e){if(e.key==="Escape")parent.postMessage("pt-exit","*")},true);' +
+        (from > 0 ? 'location.hash="s' + (from + 1) + '"' : '') + '<\/script>';
     };
     h.loadFontCSS().then(show, function () { show(''); });
   }
@@ -204,6 +247,70 @@ var PtHtml = (function () {
     });
   }
 
+  // 매달린 그림 하나 때문에 onload가 늦어도, 글을 다 읽으면 바로 시작한다
+  function whenReady(f, fn) {
+    (function look() {
+      if (!f.isConnected) return;
+      var d = f.contentDocument;
+      if (d && d.URL === 'about:srcdoc' && d.readyState !== 'loading' && d.body) fn(d);
+      else setTimeout(look, 30);
+    })();
+  }
+
+  /* ---------- 글자 다듬기 ---------- */
+  function textNodes(root) {
+    var w = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT), out = [], n;
+    while ((n = w.nextNode())) out.push(n);
+    return out;
+  }
+  function isBr(n) { return !!n && n.nodeName === 'BR'; }
+  // 글을 바로 고치는 칸은 원본의 들여쓰기·줄바꿈까지 보여 주므로, 고치기 전에 화면에서 보이던 대로 모은다
+  function collapse(el, win) {
+    var block = function (n) { return !!n && n.nodeType === 1 && win.getComputedStyle(n).display !== 'inline'; };
+    textNodes(el).forEach(function (t) {
+      if (/^(pre|break-spaces)/.test(win.getComputedStyle(t.parentNode).whiteSpace)) return;
+      var v = t.nodeValue.replace(/[\t\n\r ]+/g, ' ');
+      var first = !t.previousSibling && t.parentNode === el, last = !t.nextSibling && t.parentNode === el;
+      if (first || isBr(t.previousSibling)) v = v.replace(/^ /, '');
+      if (last || isBr(t.nextSibling)) v = v.replace(/ $/, '');
+      if (v === ' ' && (block(t.previousSibling) || block(t.nextSibling))) v = '';
+      t.nodeValue = v;
+    });
+  }
+  // Enter로 넣은 줄바꿈 문자를 <br>로. 끝에 하나 덧붙는 것은 커서 자리용이라 버린다
+  function breakLines(root) {
+    var list = textNodes(root).filter(function (t) { return t.nodeValue; }), end = list[list.length - 1];
+    if (end) end.nodeValue = end.nodeValue.replace(/\n$/, '');
+    list.forEach(function (t) {
+      var parts = t.nodeValue.split('\n');
+      if (parts.length < 2) return;
+      parts.forEach(function (p, i) {
+        if (i) t.parentNode.insertBefore(root.ownerDocument.createElement('br'), t);
+        if (p) t.parentNode.insertBefore(root.ownerDocument.createTextNode(p), t);
+      });
+      t.parentNode.removeChild(t);
+    });
+  }
+  // 그림 속 글: 색·굵기가 다른 조각은 따로 고쳐야 모양이 남는다
+  function askParts(values) {
+    return new Promise(function (res) {
+      var dlg = document.createElement('dialog');
+      dlg.className = 'dlg';
+      dlg.innerHTML = '<form method="dialog"><h2>그림 속 글 고치기</h2>' +
+        (values.length > 1 ? '<p>모양이 다른 조각마다 따로 고칩니다.</p>' : '') +
+        values.map(function (v, i) { return '<input class="input" name="v" maxlength="300" value="' + esc(v).replace(/"/g, '&quot;') + '" aria-label="글 ' + (i + 1) + '">'; }).join('') +
+        '<div class="dlg-act"><button class="btn ghost" value="cancel">취소</button><button class="btn primary" value="ok">바꾸기</button></div></form>';
+      document.body.appendChild(dlg);
+      dlg.addEventListener('close', function () {
+        var out = dlg.returnValue === 'ok' ? $$('input', dlg).map(function (i) { return i.value.trim(); }) : null;
+        dlg.remove();
+        res(out);
+      });
+      dlg.showModal();
+      dlg.querySelector('input').select();
+    });
+  }
+
   function hasText(el) {
     return Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); });
   }
@@ -223,12 +330,14 @@ var PtHtml = (function () {
   }
   function picSrc(e) { return e.getAttribute('src') || e.getAttribute('href') || e.getAttributeNS(XLINK, 'href') || ''; }
 
-  // h: { app, toast, ask, Store, download, safeName, loadImage, loadFontCSS, goPresent, setTeardown, back }
+  // h: { app, toast, ask, Store, download, safeName, loadImage, loadFontCSS, goPresent, setTeardown, back, GH, ghSync }
   function openEditor(deck, q, h) {
     var doc = master(deck.html.src), slides = findSlides(doc);
     var cur = Math.max(0, Math.min(slides.length - 1, +q.i || 0)), step = 1;
     var undoStack = [], redoStack = [], frame = null, fdoc = null, font = '', gone = false;
-    var editing = null, before = null, pics = null, picTarget = null, notesOn = false, saveT = null, dirty = false;
+    var editing = null, before = null, preText = false, pics = null, picTarget = null, notesOn = false;
+    var saveT = null, upT = null, dirty = false, rev = 0, lastSave = Promise.resolve();
+    var pending = !deck.gh || deck.updatedAt > deck.gh.at;   // GitHub에 올릴 것이 남았는지
 
     h.app.innerHTML =
       '<div class="hx">' +
@@ -258,15 +367,33 @@ var PtHtml = (function () {
     function snapshot() { return docString(doc, doc.documentElement); }
 
     /* ----- 저장 ----- */
+    // 저장이 끝나야 '고친 것 없음'으로 본다. 실패하면 다음 기회에 다시 쓴다
     function save() {
       clearTimeout(saveT);
       if (!dirty) return;
-      dirty = false;
+      var mine = rev;
       deck.html = { src: serialize(doc), n: slides.length };
       deck.updatedAt = Date.now();
-      h.Store.put(deck).catch(function (e) { h.toast('저장하지 못했습니다: ' + (e && e.message || '저장 공간 확인')); });
+      lastSave = h.Store.update(deck.id, function (old) {
+        if (old && old.gh && (!deck.gh || old.gh.at >= deck.gh.at)) deck.gh = old.gh;
+        return deck;
+      }).then(function () { if (mine === rev) dirty = false; })
+        .catch(function (e) { h.toast('저장하지 못했습니다: ' + (e && e.message || '저장 공간 확인')); });
     }
-    function changed() { dirty = true; clearTimeout(saveT); saveT = setTimeout(save, 500); buttons(); }
+    function upload(quiet) {
+      clearTimeout(upT);
+      if (!h.GH.ready() || !pending || navigator.onLine === false) return;
+      pending = false;
+      lastSave.then(function () { return h.ghSync(deck.id); }).then(function () {
+        return h.Store.get(deck.id).then(function (d) { if (d && d.gh && (!deck.gh || d.gh.at >= deck.gh.at)) deck.gh = d.gh; });
+      }).catch(function (e) { pending = true; if (!quiet) h.toast('GitHub에 올리지 못했습니다: ' + e.message); });
+    }
+    function changed() {
+      dirty = true; pending = true; rev++;
+      clearTimeout(saveT); saveT = setTimeout(save, 500);
+      clearTimeout(upT); upT = setTimeout(function () { upload(true); }, 15000);
+      buttons();
+    }
     function push(snap) {
       undoStack.push(snap || snapshot());
       if (undoStack.length > 30) undoStack.shift();
@@ -324,9 +451,9 @@ var PtHtml = (function () {
       var f = document.createElement('iframe');
       f.id = 'hx-frame'; f.title = '고치는 화면';
       f.setAttribute('sandbox', SANDBOX_EDIT);
-      f.onload = function () {
+      var start = function (d) {
         if (f !== frame || gone) return;
-        fdoc = f.contentDocument;
+        fdoc = d;
         fdoc.addEventListener('mousedown', onDown, true);
         fdoc.addEventListener('click', onClick, true);
         fdoc.addEventListener('input', onInput, true);
@@ -337,6 +464,7 @@ var PtHtml = (function () {
       frame = f;
       f.srcdoc = editCopy(doc, font);
       stage.appendChild(f);
+      whenReady(f, start);
       fit(); side(); buttons();
     }
     function frameSlide() { return fdoc ? fdoc.querySelector('[data-pt-n="' + slides[cur].getAttribute('data-pt-n') + '"]') : null; }
@@ -381,7 +509,7 @@ var PtHtml = (function () {
     function textTarget(t) {
       var s = frameSlide(), el = t;
       while (el && el !== s && !hasText(el)) el = el.parentElement;
-      if (!el || !hasText(el) || !s.contains(el)) return null;
+      if (!el || !hasText(el) || !s.contains(el) || el.localName === 'foreignObject') return null;
       // 굵게·색 같은 조각을 눌러도 문장 전체를 고치게
       while (el !== s && el.parentElement !== s && fdoc.defaultView.getComputedStyle(el).display === 'inline' && hasText(el.parentElement)) el = el.parentElement;
       var m = byN(el.getAttribute('data-pt-n'));
@@ -398,10 +526,13 @@ var PtHtml = (function () {
         while (el.firstChild) host.appendChild(el.firstChild);
         el.appendChild(host);
       }
+      var win = fdoc.defaultView;
+      preText = /^(pre|break-spaces)/.test(win.getComputedStyle(host).whiteSpace);
+      before = snapshot();
+      collapse(host, win);
       host.setAttribute('contenteditable', 'plaintext-only');
       host.setAttribute('spellcheck', 'false');
       editing = host;
-      before = snapshot();
       side();
       return host;
     }
@@ -425,7 +556,9 @@ var PtHtml = (function () {
       if (!m) return;
       var old = {};
       $$('*', m).forEach(function (e) { old[e.getAttribute('data-pt-n')] = e; });
-      m.innerHTML = el.innerHTML;
+      var copy = el.cloneNode(true);
+      if (!preText) breakLines(copy);
+      m.innerHTML = copy.innerHTML;
       $$('*', m).forEach(function (e) {
         var o = old[e.getAttribute('data-pt-n')];
         if (!o || o.tagName !== e.tagName) return;
@@ -443,10 +576,16 @@ var PtHtml = (function () {
     function svgText(t) {
       var m = byN(t.getAttribute('data-pt-n'));
       if (!m) return;
-      h.ask('그림 속 글 고치기', { input: m.textContent.trim(), ok: '바꾸기', max: 300 }).then(function (v) {
-        if (v === null || gone) return;
+      var nodes = textNodes(m).filter(function (n) { return n.nodeValue.trim(); });
+      if (!nodes.length) return;
+      var old = nodes.map(function (n) { return n.nodeValue.trim(); });
+      askParts(old).then(function (now) {
+        if (!now || gone || now.join('\n') === old.join('\n')) return;
         push();
-        m.textContent = v;
+        nodes.forEach(function (n, i) {
+          // 조각 사이 띄어쓰기는 그대로 둔다
+          if (now[i] !== old[i]) n.nodeValue = n.nodeValue.match(/^\s*/)[0] + now[i] + n.nodeValue.match(/\s*$/)[0];
+        });
         changed(); renameCurrent(); load();
       });
     }
@@ -480,21 +619,30 @@ var PtHtml = (function () {
     function setPicture(url) {
       var m = picTarget;
       if (!m || !doc.contains(m)) return;
-      push();
       var tag = m.tagName.toLowerCase();
-      if (tag === 'img') { m.setAttribute('src', url); m.removeAttribute('srcset'); }
+      var old = tag === 'img' || tag === 'image' ? picSrc(m).length : m.outerHTML.length;
+      if (serialize(doc).length - old + url.length > MAX) { h.toast('발표가 30MB를 넘게 되어 바꾸지 않았습니다. 더 작은 그림을 골라 주세요'); return; }
+      push();
+      if (tag === 'img') {
+        m.setAttribute('src', url); m.removeAttribute('srcset'); m.removeAttribute('sizes');
+        // <picture>의 source가 남으면 옛 그림이 그대로 보인다
+        if (m.parentElement.tagName === 'PICTURE') $$('source', m.parentElement).forEach(drop);
+      }
       else if (tag === 'image') { m.removeAttributeNS(XLINK, 'href'); m.setAttribute('href', url); }
       else {
         // 그려 놓은 그림(svg) 전체를 사진 한 장으로 바꾼다
         var im = doc.createElement('img');
+        keepDefs(m);
         im.setAttribute('src', url);
         im.setAttribute('alt', m.getAttribute('aria-label') || '');
-        if (m.getAttribute('class')) im.setAttribute('class', m.getAttribute('class'));
+        // 단계 넘김·꾸밈 규칙이 이 속성들을 본다
+        Array.prototype.forEach.call(m.attributes, function (a) {
+          if (a.name === 'id' || a.name === 'class' || a.name === 'title' || a.name.indexOf('data-') === 0) im.setAttribute(a.name, a.value);
+        });
         var w = m.getAttribute('width'), ht = m.getAttribute('height');
         if (w) im.setAttribute('width', w);
         if (ht) im.setAttribute('height', ht);
         im.setAttribute('style', (m.getAttribute('style') ? m.getAttribute('style') + ';' : '') + (w || ht ? '' : 'width:100%;height:100%;') + 'object-fit:contain;max-width:100%');
-        im.setAttribute('data-pt-n', m.getAttribute('data-pt-n'));
         m.parentNode.replaceChild(im, m);
       }
       pics = null;
@@ -527,7 +675,8 @@ var PtHtml = (function () {
       var t = e.target;
       if (!t.closest || (editing && editing.contains(t))) return;
       endEdit();
-      if (t.closest('svg') || t.tagName === 'IMG') return;
+      // 그림(svg) 안에 넣은 보통 글(foreignObject)은 글로 고친다
+      if ((t.closest('svg') && !t.closest('foreignObject')) || t.tagName === 'IMG') return;
       var el = textTarget(t);
       // 누르는 순간 고칠 수 있게 해야 커서가 누른 자리에 선다
       if (el) beginEdit(el);
@@ -549,7 +698,7 @@ var PtHtml = (function () {
         if (stepBtn) setStep(+stepBtn.getAttribute('data-step'));
         return;
       }
-      if (t.closest('text')) { svgText(t); return; }
+      if (t.closest('text')) { svgText(t.closest('text')); return; }
       if (!pickPicture(t)) { clearPick(); side(); }
     }
     function onFrameKey(e) {
@@ -572,7 +721,7 @@ var PtHtml = (function () {
     }
     function exportNow() {
       endEdit(); save();
-      h.download(h.safeName(deck.title) + '.html', serialize(doc), 'text/html');
+      h.download(h.safeName(deck.title) + '.html', serialize(doc), 'application/octet-stream');
     }
 
     /* ----- 화면 단추 ----- */
@@ -580,12 +729,27 @@ var PtHtml = (function () {
       var j = cur + d;
       if (j < 0 || j >= slides.length) return;
       endEdit(); push();
-      var a = slides[cur], b = slides[j];
-      b.parentNode.insertBefore(a, d < 0 ? b : b.nextSibling);
+      var a = unit(slides[cur]), b = unit(slides[j]);
+      if (a.parentNode === b.parentNode) b.parentNode.insertBefore(a, d < 0 ? b : b.nextSibling);
+      else {
+        // 서로 다른 묶음에 있으면 두 장의 자리만 맞바꾼다
+        var x = slides[cur], y = slides[j], mark = doc.createTextNode('');
+        x.parentNode.replaceChild(mark, x);
+        y.parentNode.replaceChild(x, y);
+        mark.parentNode.replaceChild(y, mark);
+      }
       slides = findSlides(doc); cur = j;
       changed(); drawList(); load();
     }
-    // 지우는 장에 정의된 그림 조각을 다른 장이 쓰면 남겨 둔다
+    // 장 하나만 감싼 틀은 장과 함께 옮기고 지운다
+    function unit(s) {
+      var u = s;
+      while (u !== doc.body && u.parentNode !== doc.body && Array.prototype.every.call(u.parentNode.childNodes, function (n) {
+        return n === u || n.nodeType === 8 || (n.nodeType === 3 && !n.nodeValue.trim());
+      })) u = u.parentNode;
+      return u;
+    }
+    // 지우는 부분에 정의된 그림 조각을 다른 곳에서 쓰면 남겨 둔다
     function keepDefs(slide) {
       var holder = null, moved = true;
       while (moved) {
@@ -597,7 +761,8 @@ var PtHtml = (function () {
         $$('[id]', slide).forEach(function (e) {
           if (e.namespaceURI !== 'http://www.w3.org/2000/svg' || !slide.contains(e)) return;
           var id = e.getAttribute('id');
-          var used = [')', '&quot;)', '\')'].some(function (end) { return rest.indexOf('#' + id + end) > -1; }) || rest.indexOf('href="#' + id + '"') > -1;
+          var name = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), q = '\\s*(?:"|\'|&quot;)?\\s*';
+          var used = new RegExp('url\\(' + q + '#' + name + q + '\\)|href="#' + name + '"').test(rest);
           if (!used) return;
           if (!holder) {
             holder = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -618,7 +783,7 @@ var PtHtml = (function () {
       h.ask((cur + 1) + '장을 지울까요?', { text: '「실행 취소」로 되돌릴 수 있습니다.', ok: '지우기', danger: true }).then(function (ok) {
         if (ok === null || gone) return;
         push();
-        var s = slides[cur];
+        var s = unit(slides[cur]);
         keepDefs(s);
         drop(s);
         slides = findSlides(doc); cur = Math.min(cur, slides.length - 1); step = 1;
@@ -654,13 +819,13 @@ var PtHtml = (function () {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); exportNow(); return; }
       shortcuts(e);
     }
-    function onHide() { if (document.visibilityState === 'hidden') save(); }
+    function onHide() { if (document.visibilityState === 'hidden') { save(); upload(true); } }
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', save);
     window.addEventListener('resize', fit);
     h.setTeardown(function () {
-      endEdit(); save(); gone = true;
+      endEdit(); save(); upload(false); gone = true;
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', save);

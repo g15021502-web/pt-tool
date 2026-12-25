@@ -13,6 +13,8 @@
 
 이 저장소에는 앱 코드만 둡니다. 발표 내용, 업무 자료, 개인정보는 올리지 않습니다.
 
+`dash/`는 같은 방식으로 비공개 저장소에 연결해 쓰는 팀 대시보드 앱입니다. `dash/index.html`은 다른 곳에서 묶어 만든 파일이라 직접 고치지 않습니다.
+
 기능을 더하는 방법은 `docs/EXTENDING.md`, 시험은 `node tests/run.js`.
 
 글꼴: Pretendard (SIL Open Font License 1.1)
